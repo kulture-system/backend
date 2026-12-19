@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
 import Settings from '@/models/Settings';
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { DATA_OWNER_KEY, validateDataOwner } from '@/lib/dataOwner';
 
 /** GET /api/settings — returns all settings as { key: value } map */
 export async function GET() {
@@ -21,6 +24,27 @@ export async function POST(req: Request) {
         await dbConnect();
         const body = await req.json();
         const updates: Promise<any>[] = [];
+
+        // `data_owner` decides whether the Perfex sync may overwrite or delete a
+        // group of records. Changing it is a cutover step: superadmin only, and
+        // the value must be a complete, valid map.
+        if (body && Object.prototype.hasOwnProperty.call(body, DATA_OWNER_KEY)) {
+            const session = await getServerSession(authOptions);
+            if ((session?.user as any)?.role !== 'superadmin') {
+                return NextResponse.json(
+                    { error: 'Only a superadmin can change data ownership.' },
+                    { status: 403 }
+                );
+            }
+            const owner = validateDataOwner(body[DATA_OWNER_KEY]);
+            if (!owner) {
+                return NextResponse.json(
+                    { error: 'data_owner must set shifts, clients and staff to "perfex" or "app".' },
+                    { status: 400 }
+                );
+            }
+            body[DATA_OWNER_KEY] = JSON.stringify(owner);
+        }
 
         for (const [key, value] of Object.entries(body)) {
             if (typeof value !== 'string' && typeof value !== 'number') continue;

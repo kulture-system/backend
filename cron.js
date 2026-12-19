@@ -24,12 +24,49 @@ const Customer = createDynamicModel('Customer', 'customers');
 const Project = createDynamicModel('Project', 'projects');
 const Task = createDynamicModel('Task', 'tasks');
 const Timesheet = createDynamicModel('Timesheet', 'timesheets');
+const Settings = createDynamicModel('Settings', 'settings');
+
+// Which ownership group each Perfex endpoint belongs to. Mirrors
+// src/lib/dataOwner.ts — keep the two in step.
+const RESOURCE_GROUP = {
+    tasks: 'shifts',
+    timesheets: 'shifts',
+    projects: 'clients',
+    customers: 'clients',
+    staffs: 'staff',
+};
+
+/**
+ * Read the `data_owner` setting. Groups set to "app" are managed in this app
+ * and must never be overwritten or pruned by the sync. Anything missing or
+ * unreadable counts as "perfex".
+ */
+async function getAppOwnedGroups() {
+    const owned = new Set();
+    try {
+        const doc = await Settings.findOne({ key: 'data_owner' }).lean();
+        const obj = doc && doc.value ? JSON.parse(doc.value) : null;
+        if (obj && typeof obj === 'object') {
+            for (const group of ['shifts', 'clients', 'staff']) {
+                if (obj[group] === 'app') owned.add(group);
+            }
+        }
+    } catch (err) {
+        console.warn('[Cron] Could not read data_owner setting; treating all data as Perfex-owned:', err.message);
+    }
+    return owned;
+}
 
 cloudinary.config({ secure: true });
 
 /**
- * Perform a paginated fetch utilizing Perfex DataTables `start` and `length` properties.
- * Loops recursively until it receives a batch smaller than `length`.
+ * Fetch a whole Perfex list and upsert it.
+ *
+ * The request asks for pages (`start`/`length`), but the CRM's API ignores both
+ * and returns the full list every time. So the loop stops when a page is not
+ * exactly `length` rows (last page, or `length` was ignored) or when a page
+ * contains no ID we have not already seen (`start` was ignored). Stopping only
+ * on "fewer than `length` rows" loops forever once a list has 50+ rows.
  */
 async function fetchPaginatedResource(endpoint, identifierKey, Model) {
     console.log(`[Cron] Syncing -> ${Model.modelName}`);
@@ -38,9 +75,17 @@ async function fetchPaginatedResource(endpoint, identifierKey, Model) {
     let hasMore = true;
     let totalSynced = 0;
     const activeIds = [];
+    const seenIds = new Set();
     let fetchError = false;
+    let pages = 0;
+    const MAX_PAGES = 500; // hard stop against a misbehaving API
 
     while (hasMore) {
+        if (++pages > MAX_PAGES) {
+            console.error(`[Cron] Gave up on ${endpoint} after ${MAX_PAGES} pages.`);
+            fetchError = true;
+            break;
+        }
         const paginatedUrl = `${PERFEX_ENDPOINT}/${endpoint}?start=${start}&length=${length}`;
         console.log(`[Cron] Fetching Page: ${endpoint} (start=${start}, length=${length})`);
 
@@ -61,7 +106,15 @@ async function fetchPaginatedResource(endpoint, identifierKey, Model) {
             }
 
             const rawData = await response.json();
-            const chunk = Array.isArray(rawData) ? rawData : (rawData && Array.isArray(rawData.data) ? rawData.data : []);
+            const fetched = Array.isArray(rawData) ? rawData : (rawData && Array.isArray(rawData.data) ? rawData.data : []);
+
+            // Keep only rows not already seen on an earlier page.
+            const chunk = fetched.filter(item => {
+                const key = String(item[identifierKey]);
+                if (seenIds.has(key)) return false;
+                seenIds.add(key);
+                return true;
+            });
 
             if (chunk.length === 0) {
                 hasMore = false;
@@ -88,7 +141,7 @@ async function fetchPaginatedResource(endpoint, identifierKey, Model) {
                 console.log(`[Cron]     ✔ Synced ${chunk.length} ${Model.modelName}s (Total: ${totalSynced})`);
             }
 
-            if (chunk.length < length) {
+            if (fetched.length !== length) {
                 hasMore = false;
             } else {
                 start += length;
@@ -141,12 +194,24 @@ async function runSync() {
         await mongoose.connect(MONGODB_URI);
         console.log("[Cron] Connected to MongoDB.");
 
+        // Data the app owns is left alone — no upsert, no orphan delete.
+        const appOwned = await getAppOwnedGroups();
+        const resources = [
+            ['staffs', 'staffid', Staff],
+            ['customers', 'userid', Customer],
+            ['projects', 'id', Project],
+            ['tasks', 'id', Task],
+            ['timesheets', 'id', Timesheet],
+        ];
+
         // Sequentially execute the resources so we don't block out the event loop entirely
-        await fetchPaginatedResource('staffs', 'staffid', Staff);
-        await fetchPaginatedResource('customers', 'userid', Customer);
-        await fetchPaginatedResource('projects', 'id', Project);
-        await fetchPaginatedResource('tasks', 'id', Task);
-        await fetchPaginatedResource('timesheets', 'id', Timesheet);
+        for (const [endpoint, idKey, Model] of resources) {
+            if (appOwned.has(RESOURCE_GROUP[endpoint])) {
+                console.log(`[Cron] Skipping ${endpoint} — owned by the app.`);
+                continue;
+            }
+            await fetchPaginatedResource(endpoint, idKey, Model);
+        }
 
         console.log("\n[Cron] 🎉 Global Sync Cycle Successfully Completed.");
     } catch (err) {

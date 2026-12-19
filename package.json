@@ -9,6 +9,7 @@
     "start": "NODE_ENV=production node server.js",
     "lint": "eslint",
     "sync": "node cron.js",
+    "test": "node --test \"src/**/*.test.ts\"",
     "migrate:compliance": "node migrations/run.js"
   },
   "dependencies": {
