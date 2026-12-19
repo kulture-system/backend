@@ -42,6 +42,26 @@
   --brand-primary-light: #FDBA74;
   --brand-primary-muted: rgba(249, 115, 22, 0.1);
 
+  /* The one accent the ambient-depth UI is lit by, as "R G B" channels so
+     glows/borders can vary its opacity. Change these two to re-theme. */
+  --accent: 249 115 22;
+  --accent-bright: 251 146 60;
+
+  /* Ambient-depth surface system — light-mode equivalents so the same
+     components stay usable when the theme toggle is on light. */
+  --ad-deep: #efefec;
+  --ad-elevated: #ffffff;
+  --ad-surface-from: #ffffff;
+  --ad-surface-to: #ffffff;
+  --ad-surface-hover: rgba(9, 9, 11, 0.04);
+  --ad-border: rgba(9, 9, 11, 0.08);
+  --ad-border-hover: rgba(9, 9, 11, 0.16);
+  --ad-edge-highlight: rgba(255, 255, 255, 0.9);
+  --ad-shadow-card: 0 0 0 1px rgba(9, 9, 11, 0.06), 0 2px 16px rgba(9, 9, 11, 0.06);
+  --ad-shadow-card-hover: 0 0 0 1px rgba(9, 9, 11, 0.1), 0 8px 30px rgba(9, 9, 11, 0.1), 0 0 60px rgb(var(--accent) / 0.08);
+  --ad-heading-from: #09090B;
+  --ad-heading-to: #3f3f46;
+
   /* Brand: Blue */
   --brand-accent: #2563EB;
   --brand-accent-dark: #1D4ED8;
@@ -50,27 +70,43 @@
 }
 
 .dark {
-  /* Dark Mode — deep blue */
-  --background: #0a1020;
-  --foreground: #FAFAFA;
+  /* Dark Mode — "ambient depth": near-black canvas lit by one accent.
+     Never pure black or pure white; surfaces are translucent so the ambient
+     light behind them shows through. */
+  --background: #050506;
+  --foreground: #EDEDEF;
 
-  --text-primary: #FAFAFA;
-  --text-secondary: #d4d4d8;
-  --text-muted: #9aa3b8;
+  --text-primary: #EDEDEF;
+  --text-secondary: #B4B8C0;
+  --text-muted: #8A8F98;
 
-  --surface-card: rgba(255, 255, 255, 0.03);
-  --border-card: rgba(255, 255, 255, 0.08);
+  --surface-card: rgba(255, 255, 255, 0.05);
+  --border-card: rgba(255, 255, 255, 0.06);
 
-  --surface-modal: #101830;
-  --border-modal: rgba(255, 255, 255, 0.09);
+  --surface-modal: #0c0c0f;
+  --border-modal: rgba(255, 255, 255, 0.08);
 
-  --bg-input: rgba(3, 7, 18, 0.55);
+  --bg-input: #0f0f12;
   --border-input: rgba(255, 255, 255, 0.1);
-  --text-input: #fafafa;
-  --placeholder-input: #64708a;
+  --text-input: #EDEDEF;
+  --placeholder-input: #6b7280;
 
-  --sidebar-bg: #070c1a;
+  --sidebar-bg: rgba(5, 5, 6, 0.72);
   --sidebar-border: rgba(255, 255, 255, 0.06);
+
+  /* Ambient-depth surface system (see the `ad-*` classes below) */
+  --ad-deep: #020203;
+  --ad-elevated: #0a0a0c;
+  --ad-surface-from: rgba(255, 255, 255, 0.08);
+  --ad-surface-to: rgba(255, 255, 255, 0.02);
+  --ad-surface-hover: rgba(255, 255, 255, 0.08);
+  --ad-border: rgba(255, 255, 255, 0.06);
+  --ad-border-hover: rgba(255, 255, 255, 0.1);
+  --ad-edge-highlight: rgba(255, 255, 255, 0.1);
+  --ad-shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 2px 20px rgba(0, 0, 0, 0.4), 0 0 40px rgba(0, 0, 0, 0.2);
+  --ad-shadow-card-hover: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 80px rgb(var(--accent) / 0.1);
+  --ad-heading-from: #ffffff;
+  --ad-heading-to: rgba(255, 255, 255, 0.62);
 }
 
 /* ── Global Font ─────────────────────────────── */
@@ -325,4 +361,182 @@ html:not(.dark) {
 .shadow-cyan-500\/25 {
   --tw-shadow-color: rgba(249, 115, 22, 0.2) !important;
   box-shadow: 0 4px 14px 0 var(--tw-shadow-color) !important;
+}
+
+/* ─────────────────────────────────────────────
+   AMBIENT DEPTH — dashboard design language
+   Near-black canvas, soft pools of accent light, glass surfaces, hairline
+   borders, layered shadows, quick expo-out motion. Everything keys off
+   --accent and the --ad-* tokens above; no component hardcodes a colour.
+   ───────────────────────────────────────────── */
+:root {
+  --ad-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer components {
+  /* Decorative backdrop: gradient + light pools + grid + grain. Only drawn in
+     dark mode — the lighting needs darkness to read. */
+  .ad-ambient {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    display: none;
+  }
+  .dark .ad-ambient {
+    display: block;
+    background: radial-gradient(ellipse at top, #0a0a0f 0%, #050506 50%, #020203 100%);
+  }
+  .ad-ambient__blob {
+    position: absolute;
+    border-radius: 9999px;
+    will-change: transform;
+    animation: ad-float 10s ease-in-out infinite;
+  }
+  .ad-ambient__blob--primary {
+    top: -520px; left: 50%; width: 900px; height: 1000px; margin-left: -450px;
+    background: rgb(var(--accent) / 0.2); filter: blur(150px);
+  }
+  .ad-ambient__blob--left {
+    top: 18%; left: -240px; width: 560px; height: 720px;
+    background: color-mix(in oklab, rgb(var(--accent)) 35%, #3b5bdb); opacity: 0.13; filter: blur(120px);
+    animation-duration: 12s; animation-delay: -3s;
+  }
+  .ad-ambient__blob--right {
+    top: 30%; right: -220px; width: 480px; height: 640px;
+    background: color-mix(in oklab, rgb(var(--accent)) 60%, #e11d48); opacity: 0.1; filter: blur(110px);
+    animation-duration: 9s; animation-delay: -5s;
+  }
+  .ad-ambient__blob--bottom {
+    bottom: -380px; left: 30%; width: 760px; height: 560px;
+    background: rgb(var(--accent) / 0.09); filter: blur(130px);
+    animation: ad-pulse 9s ease-in-out infinite;
+  }
+  .ad-ambient__grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse at top, #000 20%, transparent 78%);
+  }
+  .ad-ambient__noise {
+    position: absolute; inset: 0; opacity: 0.02;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* Glass card: faint vertical gradient, hairline border, three-layer shadow,
+     and a 1px highlight along the top edge. */
+  .ad-card {
+    position: relative;
+    border-radius: 1rem;
+    background: linear-gradient(to bottom, var(--ad-surface-from), var(--ad-surface-to));
+    box-shadow: var(--ad-shadow-card);
+    color: var(--text-primary);
+    transition: box-shadow 0.3s var(--ad-ease), transform 0.3s var(--ad-ease);
+  }
+  .ad-card::before {
+    content: "";
+    position: absolute; left: 1rem; right: 1rem; top: 0; height: 1px;
+    background: linear-gradient(to right, transparent, var(--ad-edge-highlight), transparent);
+    pointer-events: none;
+  }
+  .ad-card--interactive:hover { box-shadow: var(--ad-shadow-card-hover); }
+  .dark .ad-card--glass { backdrop-filter: blur(12px); }
+
+  /* Buttons */
+  .ad-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    border-radius: 0.5rem; padding: 0.5rem 0.875rem;
+    font-size: 0.8125rem; font-weight: 600; line-height: 1.25rem; white-space: nowrap;
+    transition: background-color 0.2s var(--ad-ease), box-shadow 0.2s var(--ad-ease),
+      color 0.2s var(--ad-ease), transform 0.2s var(--ad-ease);
+  }
+  .ad-btn:active:not(:disabled) { transform: scale(0.98); }
+  .ad-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .ad-btn:focus-visible,
+  .ad-focus:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--background), 0 0 0 4px rgb(var(--accent) / 0.6);
+  }
+  /* Accent CTA: emissive glow + inner top highlight. Dark text — white on this
+     orange is only 2.8:1. */
+  .ad-btn-primary {
+    background: rgb(var(--accent)); color: #0b0b0c;
+    box-shadow: 0 0 0 1px rgb(var(--accent) / 0.5), 0 4px 12px rgb(var(--accent) / 0.3), inset 0 1px 0 0 rgba(255, 255, 255, 0.25);
+  }
+  .ad-btn-primary:hover:not(:disabled) {
+    background: rgb(var(--accent-bright));
+    box-shadow: 0 0 0 1px rgb(var(--accent) / 0.6), 0 6px 22px rgb(var(--accent) / 0.42), inset 0 1px 0 0 rgba(255, 255, 255, 0.3);
+  }
+  .ad-btn-secondary {
+    background: var(--surface-card); color: var(--text-primary);
+    box-shadow: inset 0 0 0 1px var(--ad-border), inset 0 1px 0 0 var(--ad-edge-highlight);
+  }
+  .ad-btn-secondary:hover:not(:disabled) {
+    background: var(--ad-surface-hover);
+    box-shadow: inset 0 0 0 1px var(--ad-border-hover), inset 0 1px 0 0 var(--ad-edge-highlight), 0 0 24px rgb(var(--accent) / 0.08);
+  }
+  .ad-btn-ghost { background: transparent; color: var(--text-muted); }
+  .ad-btn-ghost:hover:not(:disabled) { background: var(--ad-surface-hover); color: var(--text-primary); }
+  .ad-btn-danger {
+    background: rgba(244, 63, 94, 0.12); color: #fb7185;
+    box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.3);
+  }
+  html:not(.dark) .ad-btn-danger { color: #be123c; }
+  .ad-btn-danger:hover:not(:disabled) { background: rgba(244, 63, 94, 0.2); }
+
+  /* Inputs */
+  .ad-input {
+    width: 100%; border-radius: 0.5rem; padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem; line-height: 1.25rem;
+    background: var(--bg-input); color: var(--text-input);
+    border: 1px solid var(--border-input); outline: none;
+    transition: border-color 0.2s var(--ad-ease), box-shadow 0.2s var(--ad-ease);
+  }
+  .ad-input::placeholder { color: var(--placeholder-input); }
+  .ad-input:focus { border-color: rgb(var(--accent)); box-shadow: 0 0 0 3px rgb(var(--accent) / 0.22); }
+  .ad-field-label { display: block; margin-bottom: 0.375rem; font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); }
+
+  /* Type */
+  .ad-eyebrow {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.6875rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-muted);
+  }
+  .ad-heading {
+    font-weight: 600; letter-spacing: -0.025em; line-height: 1.1;
+    background: linear-gradient(to bottom, var(--ad-heading-from), var(--ad-heading-to));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+
+  /* Pills */
+  .ad-pill {
+    display: inline-flex; align-items: center; gap: 0.375rem;
+    border-radius: 9999px; padding: 0.125rem 0.5rem;
+    font-size: 0.6875rem; font-weight: 600; line-height: 1rem;
+    border: 1px solid var(--ad-border-hover); color: var(--text-secondary);
+  }
+  .ad-pill--accent { border-color: rgb(var(--accent) / 0.3); background: rgb(var(--accent) / 0.1); color: rgb(var(--accent-bright)); }
+  html:not(.dark) .ad-pill--accent { color: #c2410c; }
+
+  .ad-enter { animation: ad-enter 0.3s var(--ad-ease) both; }
+}
+
+@keyframes ad-float {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-20px) rotate(1deg); }
+}
+@keyframes ad-pulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+@keyframes ad-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ad-ambient__blob, .ad-enter { animation: none !important; }
+  .ad-btn, .ad-card { transition: none !important; }
+  .ad-btn:active:not(:disabled) { transform: none; }
 }

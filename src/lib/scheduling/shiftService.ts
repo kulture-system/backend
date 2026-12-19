@@ -9,7 +9,7 @@ import ShiftSeries, { type ShiftSeriesDocument } from '@/models/ShiftSeries';
 import Client from '@/models/Client';
 import Staff from '@/models/Staff';
 import Settings from '@/models/Settings';
-import { nextEntityId } from '@/lib/entityIds';
+import { nextEntityId, nextEntityIds } from '@/lib/entityIds';
 import { DEFAULT_TIMEZONE, addDays, atLocalTime, isDateKey, parseClock, zonedDateKey } from '@/lib/scheduling/time';
 import { expandSeries, validatePattern, type SeriesPattern } from '@/lib/scheduling/recurrence';
 import { overlaps, overtimeWarnings, round2, shiftHours, type OvertimeWarning } from '@/lib/scheduling/hours';
@@ -388,15 +388,24 @@ async function generateSeries(series: Obj, through: string, tz: string, by: stri
         ((await Shift.find({ seriesId: String(series.seriesId), date: { $gte: from, $lte: through } }).select('date').lean()) as unknown as Obj[])
             .map((s) => String(s.date)),
     );
+    const missing = wanted.filter((w) => !have.has(w.date));
     let created = 0;
-    for (const w of wanted) {
-        if (have.has(w.date)) continue;
+    if (missing.length > 0) {
+        // One round trip for the IDs and one for the shifts, however long the series.
+        const ids = await nextEntityIds('shift', missing.length);
+        const docs = missing.map((w, i) => ({ ...w, shiftId: ids[i], createdBy: by, updatedBy: by }));
         try {
-            await Shift.create({ ...w, shiftId: await nextEntityId('shift'), createdBy: by, updatedBy: by });
-            created++;
+            created = (await Shift.insertMany(docs, { ordered: false })).length;
         } catch (err) {
-            // Another request created the same day first; that is fine.
-            if ((err as { code?: number })?.code !== 11000) throw err;
+            // A day another request created first is refused by the unique
+            // index (11000); the rest are still inserted. Anything else is real.
+            const e = err as { code?: number; writeErrors?: Array<{ code?: number; err?: { code?: number } }>; insertedDocs?: unknown[] };
+            const writeErrors = e.writeErrors ?? [];
+            const onlyDuplicates = writeErrors.length > 0
+                ? writeErrors.every((w) => (w.code ?? w.err?.code) === 11000)
+                : e.code === 11000;
+            if (!onlyDuplicates) throw err;
+            created = e.insertedDocs?.length ?? missing.length - writeErrors.length;
         }
     }
     await ShiftSeries.updateOne({ seriesId: String(series.seriesId) }, { $set: { generatedThrough: through } });

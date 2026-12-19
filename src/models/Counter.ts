@@ -25,4 +25,17 @@ export async function getNextSequence(name: string): Promise<number> {
     return doc!.seq;
 }
 
+/**
+ * Reserve `count` consecutive numbers in one round trip and return the first.
+ * Numbers reserved but not used are simply skipped; sequences may have gaps.
+ */
+export async function reserveSequence(name: string, count: number): Promise<number> {
+    const doc = await Counter.findByIdAndUpdate(
+        name,
+        { $inc: { seq: count } },
+        { new: true, upsert: true },
+    ).lean<CounterDocument>();
+    return doc!.seq - count + 1;
+}
+
 export default Counter;

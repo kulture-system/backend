@@ -11,7 +11,7 @@
  *   Series     SS-000012   (a recurring shift pattern)
  *   TimeEntry  TE-000012   (one clock-in/clock-out; Perfex "timesheet")
  */
-import { getNextSequence } from '@/models/Counter';
+import { getNextSequence, reserveSequence } from '@/models/Counter';
 
 export const ENTITY_PREFIX = {
     contract: 'CN',
@@ -29,6 +29,13 @@ export function formatEntityId(kind: EntityKind, n: number): string {
 
 export async function nextEntityId(kind: EntityKind): Promise<string> {
     return formatEntityId(kind, await getNextSequence(`entity:${kind}`));
+}
+
+/** `count` consecutive IDs in one database round trip (for bulk creation). */
+export async function nextEntityIds(kind: EntityKind, count: number): Promise<string[]> {
+    if (count <= 0) return [];
+    const first = await reserveSequence(`entity:${kind}`, count);
+    return Array.from({ length: count }, (_, i) => formatEntityId(kind, first + i));
 }
 
 /** True for an app Shift ID (as opposed to a Perfex task ID). */
