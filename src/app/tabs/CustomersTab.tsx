@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { useGetCustomersQuery } from "@/lib/features/api/perfexApi";
+import { PerfexImportButton } from "@/components/PerfexImportModal";
 import { Loader2, AlertCircle, Building2, MapPin, X, Phone, Globe, Hash, CreditCard, ListTodo, Search } from "lucide-react";
 
 export function CustomersTab() {
     const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
     const [search, setSearch] = useState("");
-    const { data: rawData, isLoading, error: rtkError } = useGetCustomersQuery();
+    const { data: rawData, isLoading, error: rtkError, refetch } = useGetCustomersQuery();
 
     const customerList: any[] = Array.isArray(rawData) ? rawData : (rawData && Array.isArray((rawData as any).data) ? (rawData as any).data : []);
     const selectedCustomer = selectedCustomerId ? customerList.find(c => c.userid === selectedCustomerId) : null;
@@ -26,16 +27,19 @@ export function CustomersTab() {
 
     return (
         <>
-            {/* Search */}
-            <div className="relative max-w-sm mb-5">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500 pointer-events-none" />
-                <input
-                    type="text"
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    placeholder="Search by company or location…"
-                    className="w-full pl-9 pr-4 py-2 rounded-xl border border-white/10 bg-black/40 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/50 outline-none transition-all"
-                />
+            {/* Search + import */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div className="relative max-w-sm flex-1 min-w-[14rem]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500 pointer-events-none" />
+                    <input
+                        type="text"
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        placeholder="Search by company or location…"
+                        className="w-full pl-9 pr-4 py-2 rounded-xl border border-white/10 bg-black/40 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/50 outline-none transition-all"
+                    />
+                </div>
+                <PerfexImportButton type="customers" onChanged={refetch} />
             </div>
 
             {/* Table */}

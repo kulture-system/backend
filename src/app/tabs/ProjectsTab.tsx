@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useGetProjectsQuery } from "@/lib/features/api/perfexApi";
+import { PerfexImportButton } from "@/components/PerfexImportModal";
 import { Loader2, AlertCircle, Folder, CheckCircle2, X, CalendarDays, BarChart, DollarSign, Clock, MapPin, Building2, ListTodo, Search } from "lucide-react";
 
 const STATUS_MAP: Record<string, { label: string; cls: string }> = {
@@ -15,7 +16,7 @@ const STATUS_MAP: Record<string, { label: string; cls: string }> = {
 export function ProjectsTab() {
     const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
     const [search, setSearch] = useState("");
-    const { data: rawData, isLoading, error } = useGetProjectsQuery();
+    const { data: rawData, isLoading, error, refetch } = useGetProjectsQuery();
 
     const projects: any[] = Array.isArray(rawData) ? rawData : (rawData && Array.isArray((rawData as any).data) ? (rawData as any).data : []);
     const selectedProject = selectedProjectId ? projects.find(p => p.id === selectedProjectId) : null;
@@ -34,16 +35,19 @@ export function ProjectsTab() {
 
     return (
         <>
-            {/* Search */}
-            <div className="relative max-w-sm mb-5">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500 pointer-events-none" />
-                <input
-                    type="text"
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    placeholder="Search projects…"
-                    className="w-full pl-9 pr-4 py-2 rounded-xl border border-white/10 bg-black/40 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/50 outline-none transition-all"
-                />
+            {/* Search + import */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div className="relative max-w-sm flex-1 min-w-[14rem]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500 pointer-events-none" />
+                    <input
+                        type="text"
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        placeholder="Search projects…"
+                        className="w-full pl-9 pr-4 py-2 rounded-xl border border-white/10 bg-black/40 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/50 outline-none transition-all"
+                    />
+                </div>
+                <PerfexImportButton type="projects" onChanged={refetch} />
             </div>
 
             {/* Table */}
