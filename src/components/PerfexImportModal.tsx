@@ -50,10 +50,10 @@ interface ResultItem {
     error?: { code: string; message: string };
 }
 
-const NOUN: Record<PerfexImportType, { one: string; many: string; perfex: string }> = {
-    customers: { one: "contract", many: "contracts", perfex: "customers" },
-    projects: { one: "client", many: "clients", perfex: "projects" },
-    staffs: { one: "staff member", many: "staff", perfex: "staff" },
+const NOUN: Record<PerfexImportType, { one: string; many: string; perfex: string; lands: string }> = {
+    customers: { one: "contract", many: "contracts", perfex: "customers", lands: "Each one you import becomes a Contract in this app; the Perfex customer is left as it is." },
+    projects: { one: "client", many: "clients", perfex: "projects", lands: "Each one you import becomes a Client in this app; the Perfex project is left as it is." },
+    staffs: { one: "staff member", many: "staff", perfex: "staff", lands: "Nothing changes in the app until you choose it." },
 };
 
 const STATUS_META: Record<ItemStatus, { label: string; className: string }> = {
@@ -327,7 +327,7 @@ export function PerfexImportModal({ type, open, onClose, onChanged }: Props) {
                         <p className="mt-1 text-xs text-text-secondary">
                             {review
                                 ? review.item.title
-                                : `Live list of Perfex ${noun.perfex}. Nothing changes in the app until you choose it.`}
+                                : `Live list of Perfex ${noun.perfex}. ${noun.lands}`}
                         </p>
                     </div>
                     <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="rounded-lg p-1.5 text-text-muted hover:text-text-primary disabled:opacity-50">

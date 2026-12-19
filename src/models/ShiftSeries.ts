@@ -1,0 +1,60 @@
+import mongoose from 'mongoose';
+
+/**
+ * ShiftSeries — a recurring shift pattern ("Mon/Wed/Fri 10:00–17:30 for this
+ * client"). Shifts are generated from it a few weeks ahead; each generated
+ * shift is a normal Shift that can be changed or cancelled on its own.
+ */
+export interface ShiftSeriesDocument extends mongoose.Document {
+    seriesId: string; // SS-000012
+    clientId: string;
+    title?: string;
+    /** 0 = Sunday … 6 = Saturday */
+    weekdays: number[];
+    startTime: string; // HH:mm, business timezone
+    endTime: string; // HH:mm; at or before startTime = ends next day
+    intervalWeeks: number;
+    startDate: string; // YYYY-MM-DD
+    endDate?: string | null;
+    caregiverIds: string[];
+    followerIds: string[];
+    checklist: string[];
+    notes?: string;
+    billRateCents?: number | null;
+    payRateCents?: number | null;
+    billable: boolean;
+    active: boolean;
+    /** Shifts exist for every matching day up to and including this date. */
+    generatedThrough?: string | null;
+    createdBy?: string;
+    updatedBy?: string;
+}
+
+const ShiftSeriesSchema = new mongoose.Schema<ShiftSeriesDocument>(
+    {
+        seriesId: { type: String, required: true, unique: true },
+        clientId: { type: String, required: true, index: true },
+        title: { type: String, trim: true },
+        weekdays: { type: [Number], required: true },
+        startTime: { type: String, required: true },
+        endTime: { type: String, required: true },
+        intervalWeeks: { type: Number, default: 1 },
+        startDate: { type: String, required: true },
+        endDate: { type: String, default: null },
+        caregiverIds: { type: [String], default: [] },
+        followerIds: { type: [String], default: [] },
+        checklist: { type: [String], default: [] },
+        notes: { type: String },
+        billRateCents: { type: Number, default: null },
+        payRateCents: { type: Number, default: null },
+        billable: { type: Boolean, default: true },
+        active: { type: Boolean, default: true },
+        generatedThrough: { type: String, default: null },
+        createdBy: { type: String },
+        updatedBy: { type: String },
+    },
+    { timestamps: true },
+);
+
+export default (mongoose.models.ShiftSeries as mongoose.Model<ShiftSeriesDocument>)
+    || mongoose.model<ShiftSeriesDocument>('ShiftSeries', ShiftSeriesSchema);

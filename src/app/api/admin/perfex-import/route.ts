@@ -44,13 +44,15 @@ export async function GET(request: Request) {
         }
         await dbConnect();
         const [items, owner] = await Promise.all([listImportable(type), getDataOwner()]);
+        // Contracts and Clients are the app's own records and are never touched
+        // by the sync. Staff is the one shared record: while Perfex still owns
+        // it the scheduled sync rewrites it, so choices made here do not stick
+        // until staff ownership moves to the app.
         const group = RESOURCE_GROUP[endpointFor(type)];
         return NextResponse.json({
             type,
             items,
-            // While Perfex still owns this group the scheduled sync rewrites these
-            // records, so choices made here do not stick until ownership moves.
-            ownership: { group, owner: owner[group] },
+            ownership: { group, owner: type === 'staffs' ? owner[group] : 'app' },
         });
     } catch (err) {
         return fail(err);

@@ -14,8 +14,9 @@
  * lets the next comparison tell "Perfex changed" from "the app changed".
  */
 import Staff from '@/models/Staff';
-import Customer from '@/models/Customer';
-import Project from '@/models/Project';
+import Contract from '@/models/Contract';
+import Client from '@/models/Client';
+import { nextEntityId, type EntityKind } from '@/lib/entityIds';
 import { collectAllPages, rowsFromBody, PERFEX_PAGE_SIZE } from '@/lib/perfexPaging';
 import { getPerfexCredentials } from '@/lib/perfexSync';
 import {
@@ -23,54 +24,150 @@ import {
     type FieldDiff, type DiffSummary, type Row,
 } from '@/lib/perfexImport/reconcile';
 
+/**
+ * What can be imported, named by the Perfex list it comes from:
+ *   customers → the app's Contract
+ *   projects  → the app's Client
+ *   staffs    → the app's Staff (the one record both systems already share)
+ * The Perfex mirror collections (`customers`, `projects`) are not touched.
+ */
 export type ImportType = 'customers' | 'projects' | 'staffs';
 export const IMPORT_TYPES: ImportType[] = ['customers', 'projects', 'staffs'];
 
 interface TypeConfig {
     model: any;
-    /** Perfex endpoint and the name of the ownership-mapped resource. */
+    /** Perfex list endpoint and its ID field. */
     endpoint: string;
-    idKey: string;
-    /** Never stored. */
-    omit: string[];
+    perfexIdKey: string;
+    /** The app record's own ID field. */
+    appIdKey: string;
+    /** Set when the app issues its own IDs for this record. */
+    kind?: EntityKind;
+    /** Perfex row → the fields stored on the app record. */
+    toApp: (row: Row) => Row;
     /** Stored on first import, but never compared or refreshed (noise). */
     volatile: string[];
-    title: (r: Row) => string;
-    subtitle: (r: Row) => string;
-    /** Text used to spot "this probably already exists under another ID". */
-    matchKey: (r: Row) => string;
+    /** For the Perfex list. */
+    title: (row: Row) => string;
+    subtitle: (row: Row) => string;
+    matchKey: (row: Row) => string;
+    /** For app records offered as possible duplicates. */
+    localTitle: (doc: Row) => string;
+    localSubtitle: (doc: Row) => string;
+    localMatchKey: (doc: Row) => string;
 }
 
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+const text = (v: unknown): string | undefined => {
+    const t = str(v).trim();
+    return t === '' ? undefined : t;
+};
+const num = (v: unknown): number | null => {
+    const t = str(v).trim();
+    if (t === '') return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+};
+/** Perfex dates: 'YYYY-MM-DD', or '0000-00-00' / empty for none. */
+const dateKey = (v: unknown): string | null => {
+    const t = str(v).slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(t) && t !== '0000-00-00' ? t : null;
+};
+/** A Perfex custom field's value by (case-insensitive) label. */
+function customField(row: Row, ...labels: string[]): unknown {
+    const fields = Array.isArray(row.customfields) ? (row.customfields as Row[]) : [];
+    for (const label of labels) {
+        const hit = fields.find((f) => str(f.label).trim().toLowerCase() === label.toLowerCase());
+        if (hit && str(hit.value).trim() !== '') return hit.value;
+    }
+    return undefined;
+}
+
+// Perfex project status → Client status.
+const PROJECT_STATUS: Record<string, string> = { '1': 'not_started', '2': 'active', '3': 'on_hold', '4': 'finished', '5': 'finished' };
+
+/** Drop keys with no value so "Perfex has nothing" never reads as "clear it". */
+function compact(row: Row): Row {
+    const out: Row = {};
+    for (const [k, v] of Object.entries(row)) if (v !== undefined) out[k] = v;
+    return out;
+}
 
 const TYPES: Record<ImportType, TypeConfig> = {
     customers: {
-        model: Customer,
+        model: Contract,
         endpoint: 'customers',
-        idKey: 'userid',
-        omit: [],
+        perfexIdKey: 'userid',
+        appIdKey: 'contractId',
+        kind: 'contract',
+        toApp: (r) => compact({
+            name: text(r.company) ?? `Customer ${str(r.userid)}`,
+            phone: text(r.phonenumber),
+            address: text(r.address),
+            city: text(r.city),
+            state: text(r.state),
+            zip: text(r.zip),
+            active: str(r.active) !== '0',
+        }),
         volatile: [],
         title: (r) => str(r.company) || `Customer ${str(r.userid)}`,
         subtitle: (r) => [r.city, r.state].map(str).filter(Boolean).join(', '),
         matchKey: (r) => normalizeKey(r.company),
+        localTitle: (d) => str(d.name),
+        localSubtitle: (d) => [d.city, d.state].map(str).filter(Boolean).join(', '),
+        localMatchKey: (d) => normalizeKey(d.name),
     },
     projects: {
-        model: Project,
+        model: Client,
         endpoint: 'projects',
-        idKey: 'id',
-        omit: [],
-        // A copy of the customer embedded in each project; the customer record
-        // is the source of truth for it.
-        volatile: ['client_data'],
+        perfexIdKey: 'id',
+        appIdKey: 'clientId',
+        kind: 'client',
+        // `contractId` is filled in separately: it is the app Contract that the
+        // project's Perfex customer was imported as.
+        toApp: (r) => {
+            const rate = num(r.project_rate_per_hour);
+            return compact({
+                name: text(r.name) ?? `Project ${str(r.id)}`,
+                status: PROJECT_STATUS[str(r.status)] ?? 'active',
+                phone: text(customField(r, 'Client Phone')),
+                address: text(r.service_address) ?? text(customField(r, 'Service Address')),
+                city: text(r.city) ?? text(customField(r, 'City')),
+                state: text(r.state) ?? text(customField(r, 'State')),
+                zip: text(r.zip) ?? text(customField(r, 'Zip Code')),
+                lat: num(r.lat) ?? num(customField(r, 'Latitude')) ?? undefined,
+                lng: num(r.lng) ?? num(customField(r, 'Longitude')) ?? undefined,
+                geofenceRadiusM: num(customField(r, 'Geo Radius (meters)')) ?? undefined,
+                schedule: text(customField(r, 'Client Schedule')),
+                preferredCaregiver: text(customField(r, 'Preferred Caregiver')),
+                authorizedHours: num(customField(r, 'Authorized Hours')) ?? undefined,
+                serviceCode: text(customField(r, 'Service Code')),
+                careNotes: text(customField(r, 'Other')),
+                startDate: dateKey(r.start_date) ?? undefined,
+                endDate: dateKey(r.deadline) ?? undefined,
+                billRateCents: rate && rate > 0 ? Math.round(rate * 100) : undefined,
+            });
+        },
+        volatile: [],
         title: (r) => str(r.name) || `Project ${str(r.id)}`,
         subtitle: (r) => str((r.client_data as Row | undefined)?.company),
         matchKey: (r) => normalizeKey(r.name),
+        localTitle: (d) => str(d.name),
+        localSubtitle: (d) => [d.city, d.state].map(str).filter(Boolean).join(', '),
+        localMatchKey: (d) => normalizeKey(d.name),
     },
     staffs: {
         model: Staff,
         endpoint: 'staffs',
-        idKey: 'staffid',
-        omit: ['password'],
+        perfexIdKey: 'staffid',
+        appIdKey: 'staffid',
+        // Staff keep their Perfex ID: compliance, documents and mobile sign-in
+        // are all filed under it.
+        toApp: (r) => {
+            const out: Row = { ...r };
+            delete out.password; // Perfex's credential hash is never stored.
+            return out;
+        },
         volatile: [
             'last_ip', 'last_login', 'last_activity', 'last_password_change',
             'new_pass_key', 'new_pass_key_requested', 'is_logged_in',
@@ -78,6 +175,9 @@ const TYPES: Record<ImportType, TypeConfig> = {
         title: (r) => [r.firstname, r.lastname].map(str).filter(Boolean).join(' ') || `Staff ${str(r.staffid)}`,
         subtitle: (r) => str(r.email),
         matchKey: (r) => normalizeKey(r.email),
+        localTitle: (d) => [d.firstname, d.lastname].map(str).filter(Boolean).join(' ') || `Staff ${str(d.staffid)}`,
+        localSubtitle: (d) => str(d.email),
+        localMatchKey: (d) => normalizeKey(d.email),
     },
 };
 
@@ -116,7 +216,7 @@ async function fetchPerfexList(type: ImportType): Promise<Row[]> {
         });
         if (!r.ok) return { ok: false, status: r.status, statusText: r.statusText, rows: [] };
         return { ok: true, rows: rowsFromBody(await r.json()) };
-    }, cfg.idKey, PERFEX_PAGE_SIZE);
+    }, cfg.perfexIdKey, PERFEX_PAGE_SIZE);
 
     if (res.fetchError) {
         throw new ImportError(
@@ -125,30 +225,23 @@ async function fetchPerfexList(type: ImportType): Promise<Row[]> {
             `Perfex did not return ${cfg.endpoint} (${res.errorMessage}). Check that the API token is valid and not expired.`,
         );
     }
-    return res.rows.filter((r) => str(r[cfg.idKey]) !== '');
+    return res.rows.filter((r) => str(r[cfg.perfexIdKey]) !== '');
 }
 
-/** The Perfex row as it would be stored: sensitive fields dropped. */
+/** The Perfex row mapped to the fields the app record stores. */
 function cleanPayload(type: ImportType, row: Row): Row {
-    const cfg = TYPES[type];
-    const out: Row = { ...row };
-    for (const f of cfg.omit) delete out[f];
-    // Perfex list responses sometimes omit custom fields; never treat "none
-    // sent" as "cleared".
-    if (type === 'projects' && (!Array.isArray(row.customfields) || row.customfields.length === 0)) {
-        delete out.customfields;
-    }
-    return out;
+    return TYPES[type].toApp(row);
 }
 
 // ── App side ───────────────────────────────────────────────────────────────
 
-/** The Perfex ID a local record stands for, or '' if it was created in the app. */
+/** The Perfex ID an app record stands for, or '' if it has no Perfex counterpart. */
 function perfexIdOf(type: ImportType, doc: Row): string {
     const ref = doc.perfexRef as Row | undefined;
     if (ref && str(ref.id) !== '') return str(ref.id);
-    if (doc.origin === 'app') return '';
-    return str(doc[TYPES[type].idKey]);
+    // Staff rows copied in by the sync carry the Perfex ID as their own.
+    if (type === 'staffs' && doc.origin !== 'app') return str(doc.staffid);
+    return '';
 }
 
 async function loadLocals(type: ImportType): Promise<Row[]> {
@@ -165,17 +258,15 @@ function indexByPerfexId(type: ImportType, locals: Row[]): Map<string, Row> {
 }
 
 /**
- * A project's `clientid` is a Perfex customer ID. If that customer lives in the
- * app under a different ID (it was linked to an app-created record), compare
- * and store the app's ID instead.
+ * A Client is billed under a Contract. The project's Perfex customer must
+ * already be in the app as a Contract; its ID becomes the Client's contractId.
  */
-async function translateProject(payload: Row): Promise<{ payload: Row; missingCustomerId: string | null }> {
-    const perfexCustomerId = str(payload.clientid);
+async function attachContract(row: Row, payload: Row): Promise<{ payload: Row; missingCustomerId: string | null }> {
+    const perfexCustomerId = str(row.clientid);
     if (perfexCustomerId === '') return { payload, missingCustomerId: null };
-    const customers = await loadLocals('customers');
-    const local = indexByPerfexId('customers', customers).get(perfexCustomerId);
-    if (!local) return { payload, missingCustomerId: perfexCustomerId };
-    return { payload: { ...payload, clientid: str(local.userid) }, missingCustomerId: null };
+    const contract = indexByPerfexId('customers', await loadLocals('customers')).get(perfexCustomerId);
+    if (!contract) return { payload, missingCustomerId: perfexCustomerId };
+    return { payload: { ...payload, contractId: str(contract.contractId) }, missingCustomerId: null };
 }
 
 // ── List ───────────────────────────────────────────────────────────────────
@@ -214,7 +305,7 @@ export async function listImportable(type: ImportType): Promise<ImportListItem[]
     const cfg = TYPES[type];
     const [perfexRows, locals] = await Promise.all([fetchPerfexList(type), loadLocals(type)]);
     const byPerfexId = indexByPerfexId(type, locals);
-    const perfexIds = new Set(perfexRows.map((r) => str(r[cfg.idKey])));
+    const perfexIds = new Set(perfexRows.map((r) => str(r[cfg.perfexIdKey])));
 
     // App records not standing for any Perfex record in this list — the only
     // ones that can be a duplicate of a not-yet-imported Perfex record.
@@ -233,7 +324,7 @@ export async function listImportable(type: ImportType): Promise<ImportListItem[]
 
     const items: ImportListItem[] = [];
     for (const row of perfexRows) {
-        const perfexId = str(row[cfg.idKey]);
+        const perfexId = str(row[cfg.perfexIdKey]);
         let payload = cleanPayload(type, row);
         const item: ImportListItem = {
             perfexId,
@@ -255,7 +346,7 @@ export async function listImportable(type: ImportType): Promise<ImportListItem[]
                 const perfexCustomerIds = new Set(perfexCustomers.keys());
                 const lookalike = key !== '' && localCustomers.some((d) => {
                     const pid = perfexIdOf('customers', d);
-                    return (pid === '' || !perfexCustomerIds.has(pid)) && TYPES.customers.matchKey(d) === key;
+                    return (pid === '' || !perfexCustomerIds.has(pid)) && TYPES.customers.localMatchKey(d) === key;
                 });
                 item.missingCustomer = {
                     perfexId: cid,
@@ -263,31 +354,31 @@ export async function listImportable(type: ImportType): Promise<ImportListItem[]
                     needsReview: lookalike || !pc,
                 };
             } else if (localCustomer) {
-                payload = { ...payload, clientid: str(localCustomer.userid) };
+                payload = { ...payload, contractId: str(localCustomer.contractId) };
             }
         }
 
         const local = byPerfexId.get(perfexId);
         if (local) {
             const ref = local.perfexRef as Row | undefined;
-            payload = { ...payload, [cfg.idKey]: local[cfg.idKey] };
+            if (!cfg.kind) payload = { ...payload, [cfg.appIdKey]: local[cfg.appIdKey] };
             const diffs = diffRecord(payload, local, (ref?.snapshot as Row | undefined) ?? null, cfg.volatile);
             const summary = summarize(diffs);
-            item.localId = str(local[cfg.idKey]);
+            item.localId = str(local[cfg.appIdKey]);
             item.neverReconciled = !ref;
             item.summary = summary;
             item.status = summary.conflicts > 0 ? 'conflict' : summary.updates > 0 ? 'update_available' : 'in_sync';
         } else {
             const key = cfg.matchKey(row);
             const candidates = key
-                ? unclaimed.filter((d) => cfg.matchKey(d) === key)
+                ? unclaimed.filter((d) => cfg.localMatchKey(d) === key)
                 : [];
             if (candidates.length > 0) {
                 item.status = 'possible_duplicate';
                 item.candidates = candidates.map((d) => ({
-                    localId: str(d[cfg.idKey]),
-                    title: cfg.title(d),
-                    subtitle: cfg.subtitle(d),
+                    localId: str(d[cfg.appIdKey]),
+                    title: cfg.localTitle(d),
+                    subtitle: cfg.localSubtitle(d),
                 }));
             }
         }
@@ -313,6 +404,8 @@ export interface ImportDetail {
 interface Prepared {
     cfg: TypeConfig;
     perfexId: string;
+    /** The Perfex list's name for this record. */
+    title: string;
     payload: Row;
     local: Row | null;
     diffs: FieldDiff[];
@@ -322,14 +415,14 @@ interface Prepared {
 async function prepare(type: ImportType, perfexId: string, linkTo?: string | null): Promise<Prepared> {
     const cfg = TYPES[type];
     const perfexRows = await fetchPerfexList(type);
-    const row = perfexRows.find((r) => str(r[cfg.idKey]) === perfexId);
+    const row = perfexRows.find((r) => str(r[cfg.perfexIdKey]) === perfexId);
     if (!row) {
         throw new ImportError(404, 'not_in_perfex', `Perfex no longer has ${cfg.endpoint} record ${perfexId}.`);
     }
     let payload = cleanPayload(type, row);
     let missingCustomerId: string | null = null;
     if (type === 'projects') {
-        const t = await translateProject(payload);
+        const t = await attachContract(row, payload);
         payload = t.payload;
         missingCustomerId = t.missingCustomerId;
     }
@@ -341,10 +434,10 @@ async function prepare(type: ImportType, perfexId: string, linkTo?: string | nul
         if (local) {
             throw new ImportError(409, 'already_imported', 'This Perfex record is already in the app; it cannot be linked to another record.');
         }
-        const target = locals.find((d) => str(d[cfg.idKey]) === String(linkTo));
+        const target = locals.find((d) => str(d[cfg.appIdKey]) === String(linkTo));
         if (!target) throw new ImportError(404, 'link_target_missing', `No app record with ID ${linkTo}.`);
         const targetPid = perfexIdOf(type, target);
-        const perfexIds = new Set(perfexRows.map((r) => str(r[cfg.idKey])));
+        const perfexIds = new Set(perfexRows.map((r) => str(r[cfg.perfexIdKey])));
         if (targetPid !== '' && targetPid !== perfexId && perfexIds.has(targetPid)) {
             throw new ImportError(409, 'link_target_taken', 'That app record already stands for a different Perfex record.');
         }
@@ -353,18 +446,18 @@ async function prepare(type: ImportType, perfexId: string, linkTo?: string | nul
 
     // The app record keeps its own ID even when it differs from Perfex's (a
     // linked record), so the ID is never offered as a difference.
-    if (local) payload = { ...payload, [cfg.idKey]: local[cfg.idKey] };
+    if (local && !cfg.kind) payload = { ...payload, [cfg.appIdKey]: local[cfg.appIdKey] };
 
     const base = local ? (((local.perfexRef as Row | undefined)?.snapshot as Row | undefined) ?? null) : null;
     const diffs = local ? diffRecord(payload, local, base, cfg.volatile) : [];
-    return { cfg, perfexId, payload, local, diffs, missingCustomerId };
+    return { cfg, perfexId, title: cfg.title(row), payload, local, diffs, missingCustomerId };
 }
 
 export async function getImportDetail(type: ImportType, perfexId: string, linkTo?: string | null): Promise<ImportDetail> {
     const p = await prepare(type, perfexId, linkTo);
     const detail: ImportDetail = {
         perfexId,
-        title: p.cfg.title(p.payload),
+        title: p.title,
         mode: p.local ? 'existing' : 'new',
         diffs: p.local
             ? p.diffs
@@ -375,7 +468,7 @@ export async function getImportDetail(type: ImportType, perfexId: string, linkTo
         summary: summarize(p.diffs),
     };
     if (p.local) {
-        detail.localId = str(p.local[p.cfg.idKey]);
+        detail.localId = str(p.local[p.cfg.appIdKey]);
         detail.neverReconciled = !p.local.perfexRef;
     }
     if (p.missingCustomerId) detail.missingCustomer = { perfexId: p.missingCustomerId };
@@ -407,18 +500,14 @@ export interface ImportResultItem {
     error?: { code: string; message: string; unresolved?: string[] };
 }
 
-async function allocateId(cfg: TypeConfig, wanted: string): Promise<string> {
-    const taken = await cfg.model.exists({ [cfg.idKey]: wanted });
-    if (!taken) return wanted;
-    // The Perfex ID is already used by a different app record: take the next
-    // free number above every existing one.
-    const all = (await cfg.model.find({}).select(cfg.idKey).lean()) as Row[];
-    let max = 0;
-    for (const d of all) {
-        const n = parseInt(str(d[cfg.idKey]), 10);
-        if (Number.isFinite(n) && n > max) max = n;
+/** The ID a newly imported record gets: an app-issued code, or (staff) the Perfex ID. */
+async function allocateId(cfg: TypeConfig, perfexId: string): Promise<string> {
+    if (cfg.kind) return nextEntityId(cfg.kind);
+    const taken = await cfg.model.exists({ [cfg.appIdKey]: perfexId });
+    if (taken) {
+        throw new ImportError(409, 'id_taken', `An app record already uses ID ${perfexId}. Link to it instead of importing a second copy.`);
     }
-    return String(max + 1);
+    return perfexId;
 }
 
 async function applyOne(item: ImportRequestItem, by: string): Promise<ImportResultItem> {
@@ -432,7 +521,7 @@ async function applyOne(item: ImportRequestItem, by: string): Promise<ImportResu
             throw new ImportError(
                 409,
                 'missing_customer',
-                `This project belongs to Perfex customer ${p.missingCustomerId}, which is not in the app yet. Import that contract first (or together with this project).`,
+                `This client belongs to Perfex customer ${p.missingCustomerId}, which is not in the app as a contract yet. Import that contract first (or together with this client).`,
             );
         }
 
@@ -443,7 +532,7 @@ async function applyOne(item: ImportRequestItem, by: string): Promise<ImportResu
             const localId = await allocateId(cfg, p.perfexId);
             const doc: Row = {
                 ...p.payload,
-                [cfg.idKey]: localId,
+                [cfg.appIdKey]: localId,
                 perfexRef: { id: p.perfexId, snapshot: p.payload, importedAt: now, refreshedAt: now, by },
             };
             await cfg.model.create(doc);
@@ -468,7 +557,7 @@ async function applyOne(item: ImportRequestItem, by: string): Promise<ImportResu
             );
         }
 
-        const localId = str(p.local[cfg.idKey]);
+        const localId = str(p.local[cfg.appIdKey]);
         const prevRef = (p.local.perfexRef as Row | undefined) ?? {};
         // The snapshot moves to what Perfex has now for every field — including
         // ones kept from the app — so a kept value is not asked about again
