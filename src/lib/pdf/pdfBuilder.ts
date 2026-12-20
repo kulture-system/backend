@@ -224,5 +224,81 @@ export class ReportPdf {
     return this;
   }
 
+  /** Two blocks side by side, each a small label over wrapped lines (e.g. "Bill to" / "Invoice"). */
+  columns(blocks: Array<{ label: string; lines: string[] }>): this {
+    const gapMm = 8;
+    const w = (this.contentW - gapMm * (blocks.length - 1)) / blocks.length;
+    const wrapped = blocks.map((b) => b.lines.filter(Boolean).flatMap((l) => this.pdf.splitTextToSize(l, w) as string[]));
+    const h = Math.max(...wrapped.map((l) => l.length)) * THEME.lineHmm + 6;
+    this.reserve(h);
+    blocks.forEach((b, i) => {
+      const x = this.margin + i * (w + gapMm);
+      this.type("bold", THEME.font.small, THEME.color.grey);
+      this.pdf.text(b.label.toUpperCase(), x, this.y);
+      this.type("normal", THEME.font.body, THEME.color.dark);
+      this.pdf.text(wrapped[i], x, this.y + 4.5);
+    });
+    this.y += h + 2;
+    return this;
+  }
+
+  /**
+   * A table: a tinted header row, then one row per entry with a hairline under
+   * it. The first column takes the remaining width and wraps; each cell may
+   * carry a smaller second line (`sub`). Rows never split across pages.
+   */
+  table(
+    columns: Array<{ label: string; width?: number; align?: "left" | "right" }>,
+    rows: Array<Array<string | { text: string; sub?: string }>>,
+  ): this {
+    const fixed = columns.slice(1).reduce((n, c) => n + (c.width ?? 24), 0);
+    const widths = [this.contentW - fixed, ...columns.slice(1).map((c) => c.width ?? 24)];
+    const xs = widths.map((_, i) => this.margin + widths.slice(0, i).reduce((n, w) => n + w, 0));
+    const at = (i: number) => (columns[i].align === "right" ? xs[i] + widths[i] - 2 : xs[i] + 2);
+    const head = () => {
+      this.reserve(12);
+      this.fill(THEME.color.faint);
+      this.pdf.rect(this.margin, this.y - 4.5, this.contentW, 7, "F");
+      this.type("bold", THEME.font.small, THEME.color.grey);
+      columns.forEach((c, i) => this.pdf.text(c.label.toUpperCase(), at(i), this.y, { align: c.align ?? "left" }));
+      this.y += 7;
+    };
+    head();
+    for (const row of rows) {
+      const cells = row.map((c) => (typeof c === "string" ? { text: c } : c));
+      const main = this.pdf.splitTextToSize(cells[0].text, widths[0] - 4) as string[];
+      this.pdf.setFontSize(THEME.font.small);
+      const sub = cells[0].sub ? (cells[0].sub.split("\n").flatMap((l) => this.pdf.splitTextToSize(l, widths[0] - 4) as string[])) : [];
+      const h = main.length * THEME.lineHmm + sub.length * 4 + 3;
+      if (this.y + h > this.pageH - this.margin - 6) { this.pdf.addPage(); this.y = this.margin + 4; head(); }
+      this.type("normal", THEME.font.body, THEME.color.dark);
+      this.pdf.text(main, at(0), this.y);
+      cells.slice(1).forEach((c, k) => this.pdf.text(c.text, at(k + 1), this.y, { align: columns[k + 1].align ?? "left" }));
+      if (sub.length) {
+        this.type("normal", THEME.font.small, THEME.color.grey);
+        this.pdf.text(sub, at(0), this.y + main.length * THEME.lineHmm - 0.5);
+      }
+      this.y += h - 1.5;
+      this.stroke(THEME.color.line);
+      this.pdf.line(this.margin, this.y - 2.5, this.pageW - this.margin, this.y - 2.5);
+      this.y += 2;
+    }
+    return this;
+  }
+
+  /** A right-aligned "label  amount" row, for totals under a table. */
+  amountRow(label: string, amount: string, strong = false): this {
+    this.reserve(8);
+    this.type(strong ? "bold" : "normal", strong ? THEME.font.h2 : THEME.font.body, strong ? THEME.color.dark : THEME.color.grey);
+    this.pdf.text(label, this.pageW - this.margin - 42, this.y, { align: "right" });
+    this.type(strong ? "bold" : "normal", strong ? THEME.font.h2 : THEME.font.body, THEME.color.dark);
+    this.pdf.text(amount, this.pageW - this.margin - 2, this.y, { align: "right" });
+    this.y += strong ? 7 : 5.5;
+    return this;
+  }
+
   save(filename: string): void { this.pdf.save(filename); }
+
+  /** The finished document as bytes (for attaching to an email on the server). */
+  toBytes(): Uint8Array { return new Uint8Array(this.pdf.output("arraybuffer")); }
 }

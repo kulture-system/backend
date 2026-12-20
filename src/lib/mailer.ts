@@ -631,3 +631,50 @@ export async function sendStaffDocumentUploadNotification(
     console.log(`[Mailer] Document upload notification sent to ${to}`);
 }
 
+/**
+ * Email an invoice to the contract's billing contact with the PDF attached.
+ * In dev (no RESEND_API_KEY) it logs instead of sending, like the other mails.
+ */
+export async function sendInvoiceEmail(input: {
+    to: string;
+    invoiceId: string;
+    billToName: string;
+    clientName: string;
+    periodLabel: string;
+    total: string;
+    balance: string;
+    dueDate: string;
+    note?: string;
+    pdf: Uint8Array;
+}) {
+    const { to, invoiceId, billToName, clientName, periodLabel, total, balance, dueDate, note, pdf } = input;
+    if (!process.env.RESEND_API_KEY) {
+        console.log(`\n========== [DEV] Invoice email ==========`);
+        console.log(`To: ${to} · ${invoiceId} · ${total} (balance ${balance}) · due ${dueDate} · PDF ${pdf.length} bytes`);
+        console.log(`=========================================\n`);
+        return;
+    }
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const { error } = await resend.emails.send({
+        from: `Pristine Health Staffing <${FROM}>`,
+        to,
+        replyTo: CONTACT_INBOX,
+        subject: `Invoice ${invoiceId} from Pristine Health Staffing`,
+        text: `Hello ${billToName},\n\nPlease find attached invoice ${invoiceId} for services provided to ${clientName}, ${periodLabel}.\n\nTotal: ${total}\nBalance due: ${balance}\nDue: ${dueDate}\n${note ? `\n${note}\n` : ''}\nThank you,\nPristine Health Staffing`,
+        html: `
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eee; border-radius: 10px; color: #111827;">
+                <h2 style="color: #F97316; margin-top: 0;">Invoice ${esc(invoiceId)}</h2>
+                <p>Hello ${esc(billToName)},</p>
+                <p>Please find attached the invoice for services provided to <strong>${esc(clientName)}</strong>, ${esc(periodLabel)}.</p>
+                <table style="font-size: 14px; border-collapse: collapse;">
+                    <tr><td style="padding: 4px 16px 4px 0; color: #6b7280;">Total</td><td style="padding: 4px 0; font-weight: bold;">${esc(total)}</td></tr>
+                    <tr><td style="padding: 4px 16px 4px 0; color: #6b7280;">Balance due</td><td style="padding: 4px 0; font-weight: bold;">${esc(balance)}</td></tr>
+                    <tr><td style="padding: 4px 16px 4px 0; color: #6b7280;">Due</td><td style="padding: 4px 0;">${esc(dueDate)}</td></tr>
+                </table>
+                ${note ? `<p style="white-space: pre-line;">${esc(note)}</p>` : ''}
+                <p>Thank you,<br/>Pristine Health Staffing</p>
+            </div>`,
+        attachments: [{ filename: `${invoiceId}.pdf`, content: Buffer.from(pdf) }],
+    });
+    if (error) throw new Error(`Could not send the invoice email: ${error.message}`);
+}

@@ -11,6 +11,7 @@
  *   Series     SS-000012   (a recurring shift pattern)
  *   TimeEntry  TE-000012   (one clock-in/clock-out; Perfex "timesheet")
  *   CareTask   TK-000012   (reusable goals, notes and rates that shifts attach to)
+ *   Invoice    INV-000012  (bills a Contract for a Client's approved time)
  */
 import { getNextSequence, reserveSequence } from '@/models/Counter';
 
@@ -21,6 +22,7 @@ export const ENTITY_PREFIX = {
     shiftSeries: 'SS',
     timeEntry: 'TE',
     careTask: 'TK',
+    invoice: 'INV',
 } as const;
 
 export type EntityKind = keyof typeof ENTITY_PREFIX;
