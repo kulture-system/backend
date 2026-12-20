@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { AccessError, requirePermission } from '@/lib/access';
 import dbConnect from '@/lib/mongoose';
 import { getDataOwner, RESOURCE_GROUP } from '@/lib/dataOwner';
 import { reconcileEmailKeyedCompliance } from '@/lib/documentHelpers';
@@ -15,15 +14,8 @@ export const dynamic = 'force-dynamic';
 const MAX_ITEMS = 200;
 const ACTIONS: ImportAction[] = ['import', 'reconcile', 'link'];
 
-async function adminEmail(): Promise<string | null> {
-    const session = await getServerSession(authOptions);
-    const role = session?.user?.role;
-    if (role !== 'admin' && role !== 'superadmin') return null;
-    return session?.user?.email || 'admin';
-}
-
 function fail(err: unknown) {
-    if (err instanceof ImportError) {
+    if (err instanceof ImportError || err instanceof AccessError) {
         return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
     }
     console.error('[Perfex Import] Fatal:', err);
@@ -37,7 +29,7 @@ function fail(err: unknown) {
  */
 export async function GET(request: Request) {
     try {
-        if (!(await adminEmail())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        await requirePermission('perfex', 'import');
         const type = new URL(request.url).searchParams.get('type');
         if (!isImportType(type)) {
             return NextResponse.json({ error: 'type must be customers, projects, tasks or staffs.' }, { status: 400 });
@@ -67,8 +59,7 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
     try {
-        const by = await adminEmail();
-        if (!by) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        const by = await requirePermission('perfex', 'import');
 
         const body = await request.json().catch(() => null);
         const raw = body?.items;

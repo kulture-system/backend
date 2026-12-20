@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import { adminEmail, errorResponse, readJson, unauthorized } from '@/lib/adminApi';
+import { errorResponse, readJson } from '@/lib/adminApi';
+import { requirePermission } from '@/lib/access';
 import {
     getInvoice, markInvoiceSent, recordPayment, removePayment, sendInvoice, updateInvoice, voidInvoice,
 } from '@/lib/billing/invoiceService';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 /** GET /api/admin/invoices/:id → { invoice } with its lines, billed items and payments. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        if (!(await adminEmail())) return unauthorized();
+        await requirePermission('invoices', 'view');
         const { id } = await params;
         await dbConnect();
         return NextResponse.json({ invoice: await getInvoice(id) });
@@ -30,10 +31,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const by = await adminEmail();
-        if (!by) return unauthorized();
         const { id } = await params;
         const body = await readJson(request);
+        const by = await requirePermission('invoices', body.action === 'void' ? 'void' : 'edit');
         await dbConnect();
         const invoice =
             body.action === 'payment' ? await recordPayment(id, body, by)

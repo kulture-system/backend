@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import { adminEmail, errorResponse, unauthorized } from '@/lib/adminApi';
+import { errorResponse } from '@/lib/adminApi';
+import { requirePermission } from '@/lib/access';
 import { previewPayroll } from '@/lib/billing/payrollService';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(request: Request) {
     try {
-        if (!(await adminEmail())) return unauthorized();
+        await requirePermission('payroll', 'view');
         const q = new URL(request.url).searchParams;
         await dbConnect();
         return NextResponse.json(await previewPayroll({ from: q.get('from'), to: q.get('to') }));

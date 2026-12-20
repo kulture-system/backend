@@ -36,8 +36,8 @@ const UserSchema = new mongoose.Schema<UserDocument>(
         },
         role: {
             type: String,
-            default: 'admin', // Enforcing this as an admin-only portal for now
-            enum: ['admin', 'superadmin'],
+            // 'admin' | 'superadmin' (built in, full access) or the key of a Role made in Team & roles.
+            default: 'admin',
         },
         resetOtpHash: { type: String, select: false },
         resetOtpExpiry: { type: Date, select: false },
@@ -51,7 +51,7 @@ const UserSchema = new mongoose.Schema<UserDocument>(
 // strict mode Mongoose would silently strip resetOtp* from writes — leaving the
 // reset code unstored and every verification failing with "invalid or expired".
 const cachedUser = mongoose.models.User as mongoose.Model<UserDocument> | undefined;
-if (cachedUser && !cachedUser.schema.path('resetOtpHash')) {
+if (cachedUser && (!cachedUser.schema.path('resetOtpHash') || (cachedUser.schema.path('role') as unknown as { enumValues?: string[] })?.enumValues?.length)) {
     delete (mongoose.models as Record<string, unknown>).User;
 }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import { adminEmail, errorResponse, readJson, unauthorized } from '@/lib/adminApi';
+import { errorResponse, readJson } from '@/lib/adminApi';
+import { requirePermission } from '@/lib/access';
 import { updateShift } from '@/lib/scheduling/shiftService';
 
 export const dynamic = 'force-dynamic';
@@ -13,8 +14,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
-        const by = await adminEmail();
-        if (!by) return unauthorized();
+        const by = await requirePermission('schedule', 'edit');
         const { id } = await params;
         await dbConnect();
         return NextResponse.json(await updateShift(id, await readJson(request), by));

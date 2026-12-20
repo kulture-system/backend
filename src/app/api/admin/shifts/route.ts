@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import { adminEmail, errorResponse, readJson, unauthorized } from '@/lib/adminApi';
+import { errorResponse, readJson } from '@/lib/adminApi';
+import { requirePermission } from '@/lib/access';
 import { createShift, listShifts } from '@/lib/scheduling/shiftService';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(request: Request) {
     try {
-        if (!(await adminEmail())) return unauthorized();
+        await requirePermission('schedule', 'view');
         const q = new URL(request.url).searchParams;
         await dbConnect();
         return NextResponse.json(await listShifts({
@@ -36,8 +37,7 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
     try {
-        const by = await adminEmail();
-        if (!by) return unauthorized();
+        const by = await requirePermission('schedule', 'create');
         await dbConnect();
         return NextResponse.json(await createShift(await readJson(request), by), { status: 201 });
     } catch (err) {

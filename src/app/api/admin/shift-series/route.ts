@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import { adminEmail, errorResponse, readJson, unauthorized } from '@/lib/adminApi';
+import { errorResponse, readJson } from '@/lib/adminApi';
+import { requirePermission } from '@/lib/access';
 import { createSeries, listSeries } from '@/lib/scheduling/shiftService';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 /** GET /api/admin/shift-series[?clientId=] — recurring shift patterns. */
 export async function GET(request: Request) {
     try {
-        if (!(await adminEmail())) return unauthorized();
+        await requirePermission('schedule', 'view');
         await dbConnect();
         const clientId = new URL(request.url).searchParams.get('clientId') || undefined;
         return NextResponse.json({ series: await listSeries(clientId) });
@@ -27,8 +28,7 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
     try {
-        const by = await adminEmail();
-        if (!by) return unauthorized();
+        const by = await requirePermission('schedule', 'create');
         await dbConnect();
         return NextResponse.json(await createSeries(await readJson(request), by), { status: 201 });
     } catch (err) {

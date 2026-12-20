@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   LogOut, Users, UsersRound, Building2, ClipboardList, Briefcase, Settings,
   Menu, X, Sun, Moon, Loader2, LayoutDashboard, ShieldCheck, UserCheck, ChevronRight,
-  CalendarDays, HeartHandshake, FolderKanban, ListChecks, Clock, Receipt, Banknote, type LucideIcon,
+  CalendarDays, HeartHandshake, FolderKanban, ListChecks, Clock, Receipt, Banknote, KeyRound, type LucideIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -18,6 +18,8 @@ import { CareTasksTab } from "../tabs/CareTasksTab";
 import { TimeEntriesTab } from "../tabs/TimeEntriesTab";
 import { InvoicesTab } from "../tabs/InvoicesTab";
 import { PayrollTab } from "../tabs/PayrollTab";
+import { TeamTab } from "../tabs/TeamTab";
+import { can, type Permissions, type ResourceKey } from "@/lib/permissions";
 import { StaffTab } from "../tabs/StaffTab";
 import { CustomersTab } from "../tabs/CustomersTab";
 import { ContactsTab } from "../tabs/ContactsTab";
@@ -29,9 +31,15 @@ import { OverviewTab } from "../tabs/OverviewTab";
 import { ComplianceTab } from "../tabs/ComplianceTab";
 import { OnboardingTab } from "../tabs/OnboardingTab";
 
-type TabOption = "overview" | "schedule" | "time-entries" | "invoices" | "payroll" | "care-tasks" | "clients" | "staff" | "customers" | "contacts" | "tasks" | "projects" | "jobs" | "onboarding" | "compliance" | "settings";
+type TabOption = "overview" | "schedule" | "time-entries" | "invoices" | "payroll" | "care-tasks" | "clients" | "staff" | "customers" | "contacts" | "tasks" | "projects" | "jobs" | "onboarding" | "compliance" | "team" | "settings";
 
-interface NavItem { id: TabOption; label: string; icon: LucideIcon; description: string }
+/**
+ * `need` is the permission that shows the item. Items without one are the
+ * parts of the dashboard that do not have their own permissions yet: Overview
+ * is for everyone, the rest (`adminOnly`) for administrators.
+ */
+interface NavItem { id: TabOption; label: string; icon: LucideIcon; description: string; need?: ResourceKey; adminOnly?: boolean }
+interface Me { roleName: string; fullAccess: boolean; permissions: Permissions }
 
 /**
  * Navigation, grouped by what the records are. "Perfex CRM" holds the copies
@@ -43,41 +51,50 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: "Operations",
     items: [
       { id: "overview", label: "Overview", icon: LayoutDashboard, description: "Staffing, clients and open work at a glance." },
-      { id: "schedule", label: "Schedule", icon: CalendarDays, description: "Plan the week, assign shifts and keep caregiver hours in check." },
-      { id: "time-entries", label: "Timesheets", icon: Clock, description: "Review, correct and approve the time caregivers recorded." },
-      { id: "invoices", label: "Invoices", icon: Receipt, description: "Bill contracts for approved time, send invoices and record payments." },
-      { id: "payroll", label: "Payroll", icon: Banknote, description: "Caregivers' approved hours, overtime and gross pay for a pay period, ready to export." },
-      { id: "care-tasks", label: "Tasks", icon: ListChecks, description: "Reusable goals, notes and rates that shifts attach to." },
-      { id: "clients", label: "Clients", icon: HeartHandshake, description: "The people receiving care, and the contracts they are billed under." },
-      { id: "staff", label: "Staff", icon: Users, description: "Team directory and app access" },
-      { id: "compliance", label: "Compliance", icon: ShieldCheck, description: "Requirements and credentials" },
+      { id: "schedule", need: "schedule", label: "Schedule", icon: CalendarDays, description: "Plan the week, assign shifts and keep caregiver hours in check." },
+      { id: "time-entries", need: "timesheets", label: "Timesheets", icon: Clock, description: "Review, correct and approve the time caregivers recorded." },
+      { id: "invoices", need: "invoices", label: "Invoices", icon: Receipt, description: "Bill contracts for approved time, send invoices and record payments." },
+      { id: "payroll", need: "payroll", label: "Payroll", icon: Banknote, description: "Caregivers' approved hours, overtime and gross pay for a pay period, ready to export." },
+      { id: "care-tasks", need: "tasks", label: "Tasks", icon: ListChecks, description: "Reusable goals, notes and rates that shifts attach to." },
+      { id: "clients", need: "clients", label: "Clients", icon: HeartHandshake, description: "The people receiving care, and the contracts they are billed under." },
+      { id: "staff", adminOnly: true, label: "Staff", icon: Users, description: "Team directory and app access" },
+      { id: "compliance", adminOnly: true, label: "Compliance", icon: ShieldCheck, description: "Requirements and credentials" },
     ],
   },
   {
     label: "Recruitment",
     items: [
-      { id: "jobs", label: "Jobs", icon: Briefcase, description: "Postings and applications" },
-      { id: "onboarding", label: "Onboarding", icon: UserCheck, description: "Accepted candidates and questionnaires" },
+      { id: "jobs", adminOnly: true, label: "Jobs", icon: Briefcase, description: "Postings and applications" },
+      { id: "onboarding", adminOnly: true, label: "Onboarding", icon: UserCheck, description: "Accepted candidates and questionnaires" },
     ],
   },
   {
     label: "Perfex CRM",
     items: [
-      { id: "customers", label: "Customers", icon: Building2, description: "Customer accounts synced from Perfex" },
-      { id: "contacts", label: "Contacts", icon: UsersRound, description: "Contact records synced from Perfex" },
-      { id: "projects", label: "Projects", icon: FolderKanban, description: "Projects synced from Perfex" },
-      { id: "tasks", label: "Perfex tasks", icon: ClipboardList, description: "Tasks and service reports synced from Perfex" },
+      { id: "customers", adminOnly: true, label: "Customers", icon: Building2, description: "Customer accounts synced from Perfex" },
+      { id: "contacts", adminOnly: true, label: "Contacts", icon: UsersRound, description: "Contact records synced from Perfex" },
+      { id: "projects", adminOnly: true, label: "Projects", icon: FolderKanban, description: "Projects synced from Perfex" },
+      { id: "tasks", adminOnly: true, label: "Perfex tasks", icon: ClipboardList, description: "Tasks and service reports synced from Perfex" },
     ],
   },
   {
     label: "System",
     items: [
-      { id: "settings", label: "Settings", icon: Settings, description: "Account and system" },
+      { id: "team", need: "team", label: "Team & roles", icon: KeyRound, description: "Who can sign in to the dashboard, and what each role may do." },
+      { id: "settings", adminOnly: true, label: "Settings", icon: Settings, description: "Account and system" },
     ],
   },
 ];
 
 const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+
+const NO_ACCESS: Me = { roleName: "", fullAccess: false, permissions: {} };
+
+/** May this person open the item? Until their access has loaded, only Overview. */
+function allowed(item: NavItem, me: Me | null) {
+  if (item.adminOnly) return !!me?.fullAccess;
+  return item.need ? can(me?.permissions, item.need, "view") : true;
+}
 
 function initials(name?: string | null, email?: string | null) {
   const source = (name || email || "?").trim();
@@ -86,9 +103,10 @@ function initials(name?: string | null, email?: string | null) {
 }
 
 /** The navigation rail's contents; shared by the desktop rail and the mobile drawer. */
-function SidebarNav({ activeTab, onSelect, userName, userEmail }: {
-  activeTab: TabOption; onSelect: (tab: TabOption) => void; userName?: string | null; userEmail?: string | null;
+function SidebarNav({ activeTab, onSelect, userName, userEmail, me }: {
+  activeTab: TabOption; onSelect: (tab: TabOption) => void; userName?: string | null; userEmail?: string | null; me: Me | null;
 }) {
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => allowed(i, me)) })).filter((g) => g.items.length > 0);
   return (
     <>
       <div className="flex shrink-0 items-center gap-3 border-b border-[var(--crm-nav-border)] px-5 py-5">
@@ -102,7 +120,7 @@ function SidebarNav({ activeTab, onSelect, userName, userEmail }: {
       </div>
 
       <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
-        {NAV_GROUPS.map((group) => (
+        {groups.map((group) => (
           <div key={group.label}>
             <p className="mb-2 px-3 text-xs font-semibold text-[var(--crm-nav-muted)]">{group.label}</p>
             <ul className="space-y-1">
@@ -139,7 +157,7 @@ function SidebarNav({ activeTab, onSelect, userName, userEmail }: {
         </span>
         <div className="min-w-0 flex-1 leading-tight">
           <p className="truncate text-sm font-semibold text-white">{userName || "Signed in"}</p>
-          <p className="truncate text-sm text-[var(--crm-nav-muted)]">Administrator</p>
+          <p className="truncate text-sm text-[var(--crm-nav-muted)]">{me?.roleName ?? "\u00a0"}</p>
         </div>
         <button
           type="button"
@@ -161,6 +179,17 @@ export default function Dashboard() {
   const [activeTab, setActiveTab] = useState<TabOption>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [me, setMe] = useState<Me | null>(null);
+
+  // The signed-in person's role decides which parts of the menu they see. The
+  // server checks every request as well; this only keeps dead ends out of the menu.
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    fetch("/api/admin/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setMe(data ?? NO_ACCESS))
+      .catch(() => setMe(NO_ACCESS));
+  }, [status]);
 
   // Read the theme and any deep-link (/dashboard?tab=compliance) once on mount;
   // both live outside React (document class, URL), so an effect is the place.
@@ -209,10 +238,12 @@ export default function Dashboard() {
     );
   }
 
-  const active = ALL_ITEMS.find((i) => i.id === activeTab) ?? ALL_ITEMS[0];
+  // A tab the role cannot open (an old link, a role changed since) falls back to Overview.
+  const active = (me ? ALL_ITEMS.find((i) => i.id === activeTab && allowed(i, me)) : ALL_ITEMS.find((i) => i.id === activeTab)) ?? ALL_ITEMS[0];
+  const shownTab = me ? active.id : null;
   const group = NAV_GROUPS.find((g) => g.items.includes(active)) ?? NAV_GROUPS[0];
   const select = (tab: TabOption) => { setActiveTab(tab); setMobileMenuOpen(false); };
-  const nav = <SidebarNav activeTab={activeTab} onSelect={select} userName={session?.user?.name} userEmail={session?.user?.email} />;
+  const nav = <SidebarNav activeTab={active.id} onSelect={select} userName={session?.user?.name} userEmail={session?.user?.email} me={me} />;
 
   return (
     <div className="crm flex h-screen overflow-hidden font-sans">
@@ -258,22 +289,23 @@ export default function Dashboard() {
         <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
           <div className="mx-auto w-full max-w-[1480px] space-y-6 p-4 md:p-8">
             <PageHeader eyebrow={group.label} title={active.label} description={active.description} />
-            {activeTab === "overview" && <OverviewTab />}
-            {activeTab === "schedule" && <ScheduleTab />}
-            {activeTab === "time-entries" && <TimeEntriesTab />}
-            {activeTab === "invoices" && <InvoicesTab />}
-            {activeTab === "payroll" && <PayrollTab />}
-            {activeTab === "care-tasks" && <CareTasksTab />}
-            {activeTab === "clients" && <ClientsTab />}
-            {activeTab === "staff" && <StaffTab />}
-            {activeTab === "customers" && <CustomersTab />}
-            {activeTab === "contacts" && <ContactsTab />}
-            {activeTab === "projects" && <ProjectsTab />}
-            {activeTab === "tasks" && <TasksTab />}
-            {activeTab === "jobs" && <JobsTab />}
-            {activeTab === "onboarding" && <OnboardingTab />}
-            {activeTab === "compliance" && <ComplianceTab />}
-            {activeTab === "settings" && <SettingsTab />}
+            {shownTab === "overview" && <OverviewTab />}
+            {shownTab === "schedule" && <ScheduleTab />}
+            {shownTab === "time-entries" && <TimeEntriesTab />}
+            {shownTab === "invoices" && <InvoicesTab />}
+            {shownTab === "payroll" && <PayrollTab />}
+            {shownTab === "care-tasks" && <CareTasksTab />}
+            {shownTab === "clients" && <ClientsTab />}
+            {shownTab === "staff" && <StaffTab />}
+            {shownTab === "customers" && <CustomersTab />}
+            {shownTab === "contacts" && <ContactsTab />}
+            {shownTab === "projects" && <ProjectsTab />}
+            {shownTab === "tasks" && <TasksTab />}
+            {shownTab === "jobs" && <JobsTab />}
+            {shownTab === "onboarding" && <OnboardingTab />}
+            {shownTab === "compliance" && <ComplianceTab />}
+            {shownTab === "team" && <TeamTab />}
+            {shownTab === "settings" && <SettingsTab />}
           </div>
         </main>
       </div>

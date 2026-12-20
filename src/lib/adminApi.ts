@@ -1,16 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth/next';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 
-/** The signed-in admin's email, or null when the caller is not an admin. */
-export async function adminEmail(): Promise<string | null> {
-    const session = await getServerSession(authOptions);
-    const role = session?.user?.role;
-    if (role !== 'admin' && role !== 'superadmin') return null;
-    return session?.user?.email || 'admin';
-}
-
-export const unauthorized = () => NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+// Who may call a route is decided in `@/lib/access` (requirePermission).
 
 interface CodedError { status: number; code: string; message: string; details?: unknown }
 const isCoded = (e: unknown): e is CodedError =>

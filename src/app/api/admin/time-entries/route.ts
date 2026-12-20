@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import { adminEmail, errorResponse, unauthorized } from '@/lib/adminApi';
+import { errorResponse } from '@/lib/adminApi';
+import { requirePermission } from '@/lib/access';
 import { listTimeEntries, type EntryStatusFilter } from '@/lib/timeEntryService';
 
 export const dynamic = 'force-dynamic';
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 /** GET /api/admin/time-entries?from&to&staffId&clientId&status=pending|approved|all */
 export async function GET(request: Request) {
     try {
-        if (!(await adminEmail())) return unauthorized();
+        await requirePermission('timesheets', 'view');
         const q = new URL(request.url).searchParams;
         const status = q.get('status');
         await dbConnect();
