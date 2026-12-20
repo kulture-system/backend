@@ -4,6 +4,7 @@ import Settings from '@/models/Settings';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { DATA_OWNER_KEY, validateDataOwner } from '@/lib/dataOwner';
+import { forget } from '@/lib/memo';
 import { OVERTIME_ALLOWED_KEY, OVERTIME_MULTIPLIER_KEY, parseMultiplier } from '@/lib/overtimePolicy';
 
 /** GET /api/settings — returns all settings as { key: value } map */
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
         }
 
         await Promise.all(updates);
+        forget('business_timezone'); // read through a short cache elsewhere
         return NextResponse.json({ success: true });
     } catch (err: any) {
         return NextResponse.json({ error: err.message }, { status: 500 });

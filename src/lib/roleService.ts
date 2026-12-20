@@ -10,7 +10,7 @@ import Role from '@/models/Role';
 import User from '@/models/User';
 import mongoose from 'mongoose';
 import { RecordError } from '@/lib/clientService';
-import type { Access } from '@/lib/access';
+import { forgetAccess, type Access } from '@/lib/access';
 import { BUILT_IN_ROLES, FULL_ACCESS, cleanPermissions, isBuiltInRole, roleKeyFrom, type Permissions } from '@/lib/permissions';
 
 type Obj = Record<string, unknown>;
@@ -65,6 +65,7 @@ export async function updateRole(key: string, input: Obj, actor: Access) {
     }
     role.updatedBy = actor.email;
     await role.save();
+    forgetAccess();
     return { key: role.key, name: role.name, description: role.description ?? '', builtIn: false, permissions: role.permissions, users: await User.countDocuments({ role: key }) };
 }
 
@@ -94,5 +95,6 @@ export async function setUserRole(userId: string, roleKey: unknown, actor: Acces
     }
     // updateOne: sets just this field, whatever the rest of the record holds.
     await User.updateOne({ _id: userId }, { $set: { role: key } });
+    forgetAccess();
     return { id: String(user._id), email: user.email, role: key };
 }

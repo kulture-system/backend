@@ -98,6 +98,9 @@ const ShiftSchema = new mongoose.Schema<ShiftDocument>(
     { timestamps: true },
 );
 
+// The schedule and payroll read shifts by day.
+ShiftSchema.index({ date: 1 });
+
 // A series produces at most one shift per day; makes generation safe to re-run.
 ShiftSchema.index(
     { seriesId: 1, date: 1 },

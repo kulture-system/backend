@@ -15,6 +15,7 @@ import { applyTaskToInput, taskProblem, type TaskValues, readTask } from './task
 import { DEFAULT_TIMEZONE, addDays, atLocalTime, isDateKey, parseClock, zonedDateKey } from '@/lib/scheduling/time';
 import { expandSeries, validatePattern, type SeriesPattern } from '@/lib/scheduling/recurrence';
 import { getOvertimePolicy } from '@/lib/overtimePolicy';
+import { forget, memo, recall, remember } from '@/lib/memo';
 import { overlaps, overtimeWarnings, round2, shiftHours, type OvertimeWarning } from '@/lib/scheduling/hours';
 import { deriveStatus, isOverdueClockIn, lateness, SHIFT_STATUS_LABEL } from '@/lib/scheduling/status';
 
@@ -36,7 +37,12 @@ export class ShiftError extends Error {
 
 type Obj = Record<string, unknown>;
 
-export async function getBusinessTimezone(): Promise<string> {
+/** The business timezone setting; read from the database at most once a minute. */
+export function getBusinessTimezone(): Promise<string> {
+    return memo('business_timezone', 60_000, loadBusinessTimezone);
+}
+
+async function loadBusinessTimezone(): Promise<string> {
     const doc = await Settings.findOne({ key: 'business_timezone' }).lean<{ value?: string }>();
     const tz = doc?.value?.trim();
     if (!tz) return DEFAULT_TIMEZONE;
@@ -460,16 +466,22 @@ function horizon(tz: string, lookTo?: string): string {
     return want > cap ? cap : want;
 }
 
+const SERIES_GENERATED_KEY = 'series_generated_through';
+
 /** Top up every active series so shifts exist through the normal horizon (or `lookTo`). */
 export async function generateAllSeries(lookTo?: string, tz?: string): Promise<number> {
     const zone = tz ?? (await getBusinessTimezone());
     const through = horizon(zone, lookTo);
+    // Every series is already generated this far: nothing to ask the database.
+    const done = recall<string>(SERIES_GENERATED_KEY, 10 * 60_000);
+    if (done && done >= through) return 0;
     const due = (await ShiftSeries.find({
         active: true,
         $or: [{ generatedThrough: null }, { generatedThrough: { $lt: through } }],
     }).lean()) as unknown as Obj[];
     let created = 0;
     for (const s of due) created += await generateSeries(s, through, zone, 'system');
+    remember(SERIES_GENERATED_KEY, through);
     return created;
 }
 
@@ -520,6 +532,7 @@ export async function createSeries(rawInput: Obj, by: string) {
     const issues = await scheduleIssues(preview, tz);
     await assertAllowed(issues, input);
 
+    forget(SERIES_GENERATED_KEY); // a new pattern has not been generated as far as the others
     const series = await ShiftSeries.create({ ...fields, seriesId: await nextEntityId('shiftSeries'), active: true, createdBy: by, updatedBy: by });
     const created = await generateSeries(series.toObject() as unknown as Obj, through, tz, by);
     return { series: (await ShiftSeries.findOne({ seriesId: series.seriesId }).lean())!, shiftsCreated: created, generatedThrough: through, issues };
@@ -597,6 +610,7 @@ export async function updateSeries(seriesId: string, rawInput: Obj, by: string) 
     await assertAllowed(issues, input);
 
     const removed = await Shift.deleteMany(replaceable);
+    forget(SERIES_GENERATED_KEY);
     Object.assign(series, next, { active: true, generatedThrough: addDays(start, -1), updatedBy: by });
     await series.save();
     const created = await generateSeries(series.toObject() as unknown as Obj, through, tz, by);

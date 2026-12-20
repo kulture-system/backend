@@ -3,13 +3,16 @@
  *
  * The role is read from the user's record on every request, so changing
  * someone's role (or a role's permissions) takes effect at once, without them
- * signing in again.
+ * signing in again. The lookup is kept for a few seconds per person (and
+ * dropped the moment Team & roles changes anything), so a screen that makes
+ * several requests asks the database once.
  */
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import dbConnect from '@/lib/mongoose';
 import User from '@/models/User';
 import Role from '@/models/Role';
+import { forget, memo } from '@/lib/memo';
 import { BUILT_IN_ROLES, FULL_ACCESS, can, canAny, isBuiltInRole, refusal, type Need, type Permissions, type ResourceKey } from '@/lib/permissions';
 
 export class AccessError extends Error {
@@ -38,10 +41,21 @@ export async function currentAccess(): Promise<Access | null> {
     const session = await getServerSession(authOptions);
     const email = session?.user?.email;
     if (!email) return null;
+    const sessionRole = String(session.user?.role ?? '');
+    const sessionName = session.user?.name;
+    return memo(`access:${email}:${sessionRole}`, ACCESS_TTL_MS, () => loadAccess(email, sessionRole, sessionName));
+}
+
+const ACCESS_TTL_MS = 15_000;
+
+/** Call after changing a role or who holds it. */
+export const forgetAccess = () => forget('access:');
+
+async function loadAccess(email: string, sessionRole: string, sessionName?: string | null): Promise<Access> {
     await dbConnect();
     const user = (await User.findOne({ email }).select('role name').lean()) as { _id: unknown; role?: string; name?: string } | null;
-    const roleKey = String(user?.role ?? session.user?.role ?? '');
-    const base = { userId: user ? String(user._id) : null, email, name: user?.name ?? session.user?.name ?? email, roleKey };
+    const roleKey = String(user?.role ?? sessionRole);
+    const base = { userId: user ? String(user._id) : null, email, name: user?.name ?? sessionName ?? email, roleKey };
 
     const builtIn = BUILT_IN_ROLES.find((r) => r.key === roleKey);
     if (builtIn) return { ...base, roleName: builtIn.name, fullAccess: true, permissions: FULL_ACCESS };
