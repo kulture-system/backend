@@ -5,22 +5,27 @@ import { ListChecks, Loader2, Pencil, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
 import { Select } from "@/components/crm/Select";
+import { PerfexImportButton } from "@/components/PerfexImportModal";
 
 /**
  * Tasks: reusable daily goals, notes and rates. A shift attached to a task
  * takes those from it, so the same task can be scheduled many times for
  * different caregivers; a shift with no task is standalone and carries its
- * own. These are the app's records, separate from the synced Perfex tasks.
+ * own. A task belongs to one client, to every client of one contract, or to
+ * no one in particular — the same way a Perfex task relates to a project or
+ * a customer — and Perfex tasks can be brought in with "Import from Perfex".
  */
 
 interface Task {
-    taskId: string; title: string; clientId: string | null; checklist: string[]; notes?: string;
+    taskId: string; title: string; clientId: string | null; contractId?: string | null; checklist: string[]; notes?: string;
     billRateCents: number | null; payRateCents: number | null; billable: boolean; active: boolean; shiftCount: number;
 }
-interface ClientRow { clientId: string; name: string }
-interface Form { title: string; clientId: string; checklist: string; notes: string; billRate: string; payRate: string; billable: string; active: string }
+interface ClientRow { clientId: string; name: string; contractId?: string }
+interface ContractRow { contractId: string; name: string }
+/** `owner` is "" (any client), a client ID or a contract ID; the prefixes tell them apart. */
+interface Form { title: string; owner: string; checklist: string; notes: string; billRate: string; payRate: string; billable: string; active: string }
 
-const EMPTY: Form = { title: "", clientId: "", checklist: "", notes: "", billRate: "", payRate: "", billable: "yes", active: "yes" };
+const EMPTY: Form = { title: "", owner: "", checklist: "", notes: "", billRate: "", payRate: "", billable: "yes", active: "yes" };
 const dollars = (cents: number | null) => (cents ? (cents / 100).toFixed(2) : "");
 const toCents = (v: string) => (v.trim() === "" ? null : Math.round(parseFloat(v) * 100));
 const rate = (cents: number | null, fallback: string) => (cents ? `$${(cents / 100).toFixed(2)}/hr` : <span className="text-text-muted">{fallback}</span>);
@@ -28,6 +33,7 @@ const rate = (cents: number | null, fallback: string) => (cents ? `$${(cents / 1
 export function CareTasksTab() {
     const [tasks, setTasks] = useState<Task[]>([]);
     const [clients, setClients] = useState<ClientRow[]>([]);
+    const [contracts, setContracts] = useState<ContractRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [search, setSearch] = useState("");
@@ -42,13 +48,15 @@ export function CareTasksTab() {
     const load = useCallback(async () => {
         setError(null);
         try {
-            const [t, c] = await Promise.all([
+            const [t, c, n] = await Promise.all([
                 fetch("/api/admin/care-tasks", { cache: "no-store" }).then((r) => r.json()),
                 fetch("/api/admin/clients", { cache: "no-store" }).then((r) => r.json()),
+                fetch("/api/admin/contracts", { cache: "no-store" }).then((r) => r.json()),
             ]);
-            if (t.error || c.error) throw new Error(t.error || c.error);
+            if (t.error || c.error || n.error) throw new Error(t.error || c.error || n.error);
             setTasks(t.tasks || []);
             setClients(c.clients || []);
+            setContracts(n.contracts || []);
         } catch (err) {
             setError(err instanceof Error ? err.message : "Could not load tasks.");
         } finally {
@@ -59,18 +67,25 @@ export function CareTasksTab() {
     useEffect(() => { load(); }, [load]);
 
     const clientName = useMemo(() => new Map(clients.map((c) => [c.clientId, c.name])), [clients]);
+    const contractName = useMemo(() => new Map(contracts.map((c) => [c.contractId, c.name])), [contracts]);
     const clientOptions = useMemo(() => clients.map((c) => ({ value: c.clientId, label: c.name, hint: c.clientId })), [clients]);
+    const ownerOptions = useMemo(() => [
+        { value: "", label: "Any client" },
+        ...contracts.map((c) => ({ value: c.contractId, label: `All clients of ${c.name}`, hint: c.contractId })),
+        ...clientOptions,
+    ], [contracts, clientOptions]);
+    const filterContract = clients.find((c) => c.clientId === clientFilter)?.contractId;
     const q = search.trim().toLowerCase();
     const shown = tasks.filter((t) =>
-        (!clientFilter || t.clientId === clientFilter || !t.clientId)
+        (!clientFilter || t.clientId === clientFilter || (!t.clientId && (!t.contractId || t.contractId === filterContract)))
         && (!q || `${t.title} ${t.taskId} ${t.checklist.join(" ")}`.toLowerCase().includes(q)));
 
     const open = (t: Task | null) => {
         setFormError(null);
         setForm(t ? {
-            title: t.title, clientId: t.clientId || "", checklist: t.checklist.join("\n"), notes: t.notes || "",
+            title: t.title, owner: t.clientId || t.contractId || "", checklist: t.checklist.join("\n"), notes: t.notes || "",
             billRate: dollars(t.billRateCents), payRate: dollars(t.payRateCents), billable: t.billable ? "yes" : "no", active: t.active ? "yes" : "no",
-        } : { ...EMPTY, clientId: clientFilter });
+        } : { ...EMPTY, owner: clientFilter });
         setEditing(t ?? "new");
     };
     const patch = (p: Partial<Form>) => setForm((f) => ({ ...f, ...p }));
@@ -84,7 +99,9 @@ export function CareTasksTab() {
                 method: current ? "PATCH" : "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    title: form.title, clientId: form.clientId || null,
+                    title: form.title,
+                    clientId: clients.some((c) => c.clientId === form.owner) ? form.owner : null,
+                    contractId: contracts.some((c) => c.contractId === form.owner) ? form.owner : null,
                     checklist: form.checklist.split("\n").map((l) => l.trim()).filter(Boolean),
                     notes: form.notes, billRateCents: toCents(form.billRate), payRateCents: toCents(form.payRate),
                     billable: form.billable !== "no", active: form.active !== "no",
@@ -115,9 +132,12 @@ export function CareTasksTab() {
                     <Select ariaLabel="Filter by client" className="min-h-10 w-full py-1.5 sm:w-56" value={clientFilter} onChange={setClientFilter}
                         options={[{ value: "", label: "All clients" }, ...clientOptions]} />
                 </div>
-                <button type="button" className="crm-btn crm-btn-primary" onClick={() => open(null)}>
-                    <Plus className="h-4 w-4" /> New task
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                    <PerfexImportButton type="tasks" onChanged={load} />
+                    <button type="button" className="crm-btn crm-btn-primary" onClick={() => open(null)}>
+                        <Plus className="h-4 w-4" /> New task
+                    </button>
+                </div>
             </div>
 
             {notice && <p role="status" className="rounded-xl bg-[var(--crm-green-soft)] px-4 py-2.5 text-sm text-[var(--crm-green)]">{notice}</p>}
@@ -139,7 +159,7 @@ export function CareTasksTab() {
                     <table className="crm-rows w-full min-w-[960px] text-left text-[15px]">
                         <thead className="border-b border-[var(--crm-border)]">
                             <tr>
-                                {["Task", "Client", "Daily goals", "Bill rate", "Pay rate", "Shifts", "Status", ""].map((h) => (
+                                {["Task", "Belongs to", "Daily goals", "Bill rate", "Pay rate", "Shifts", "Status", ""].map((h) => (
                                     <th key={h} scope="col" aria-label={h || "Actions"} className="px-5 py-3">{h}</th>
                                 ))}
                             </tr>
@@ -152,7 +172,11 @@ export function CareTasksTab() {
                                         <p className="text-xs text-text-muted">{t.taskId}</p>
                                     </td>
                                     <td className="px-5 py-3.5 text-text-secondary">
-                                        {t.clientId ? (clientName.get(t.clientId) || t.clientId) : <span className="crm-pill">Any client</span>}
+                                        {t.clientId
+                                            ? (clientName.get(t.clientId) || t.clientId)
+                                            : t.contractId
+                                                ? <>{contractName.get(t.contractId) || t.contractId}<span className="block text-xs text-text-muted">All its clients</span></>
+                                                : <span className="crm-pill">Any client</span>}
                                     </td>
                                     <td className="max-w-xs px-5 py-3.5 text-text-secondary">
                                         {t.checklist.length
@@ -199,9 +223,9 @@ export function CareTasksTab() {
                         <input id="tk-title" className="crm-input" placeholder="e.g. Morning personal care" value={form.title} onChange={(e) => patch({ title: e.target.value })} />
                     </div>
                     <div className={cn(!current && "sm:col-span-2")}>
-                        <label htmlFor="tk-client" className="crm-label">For client</label>
-                        <Select id="tk-client" value={form.clientId} onChange={(v) => patch({ clientId: v })} options={[{ value: "", label: "Any client" }, ...clientOptions]} />
-                        <p className="crm-hint">Leave on “Any client” to reuse this task everywhere.</p>
+                        <label htmlFor="tk-client" className="crm-label">Belongs to</label>
+                        <Select id="tk-client" value={form.owner} onChange={(v) => patch({ owner: v })} options={ownerOptions} />
+                        <p className="crm-hint">One client, every client of a contract, or “Any client” to reuse it everywhere.</p>
                     </div>
                     {current && (
                         <div>

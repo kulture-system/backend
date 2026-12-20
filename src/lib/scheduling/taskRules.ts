@@ -10,6 +10,7 @@ export interface TaskValues {
     taskId: string;
     title: string;
     clientId?: string | null;
+    contractId?: string | null;
     checklist: string[];
     notes?: string | null;
     billRateCents?: number | null;
@@ -24,9 +25,10 @@ export const TASK_OWNED_KEYS = ['checklist', 'notes', 'billRateCents', 'payRateC
 type Obj = Record<string, unknown>;
 
 /** Why this task cannot be used for a shift of `clientId`, or null if it can. */
-export function taskProblem(task: TaskValues, clientId: string, attaching: boolean): string | null {
+export function taskProblem(task: TaskValues, clientId: string, attaching: boolean, contractId?: string | null): string | null {
     if (attaching && !task.active) return `Task ${task.taskId} is inactive and cannot be used for new shifts.`;
     if (task.clientId && task.clientId !== clientId) return `Task ${task.taskId} belongs to a different client.`;
+    if (!task.clientId && task.contractId && task.contractId !== contractId) return `Task ${task.taskId} belongs to a different contract.`;
     return null;
 }
 

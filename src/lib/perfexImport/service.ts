@@ -16,6 +16,8 @@
 import Staff from '@/models/Staff';
 import Contract from '@/models/Contract';
 import Client from '@/models/Client';
+import CareTask from '@/models/CareTask';
+import { propagateTask } from '@/lib/taskService';
 import { nextEntityId, type EntityKind } from '@/lib/entityIds';
 import { collectAllPages, rowsFromBody, PERFEX_PAGE_SIZE } from '@/lib/perfexPaging';
 import { getPerfexCredentials } from '@/lib/perfexSync';
@@ -28,11 +30,16 @@ import {
  * What can be imported, named by the Perfex list it comes from:
  *   customers → the app's Contract
  *   projects  → the app's Client
+ *   tasks     → the app's Task (CareTask): the reusable goals, notes and rate.
+ *               Who works it and when is a Shift, scheduled in the app.
  *   staffs    → the app's Staff (the one record both systems already share)
- * The Perfex mirror collections (`customers`, `projects`) are not touched.
+ * The relationships carry over: a project's customer becomes the Client's
+ * Contract; a task's project (or customer) becomes the Task's Client (or
+ * Contract). Only the fields the app uses are taken; the rest of the Perfex
+ * record is ignored. The Perfex mirror collections are not touched.
  */
-export type ImportType = 'customers' | 'projects' | 'staffs';
-export const IMPORT_TYPES: ImportType[] = ['customers', 'projects', 'staffs'];
+export type ImportType = 'customers' | 'projects' | 'tasks' | 'staffs';
+export const IMPORT_TYPES: ImportType[] = ['customers', 'projects', 'tasks', 'staffs'];
 
 interface TypeConfig {
     model: any;
@@ -81,6 +88,34 @@ function customField(row: Row, ...labels: string[]): unknown {
         if (hit && str(hit.value).trim() !== '') return hit.value;
     }
     return undefined;
+}
+
+/** Perfex rich text → plain text, one line per paragraph or break. */
+function plainText(v: unknown): string | undefined {
+    const t = str(v)
+        .replace(/<\s*(br|\/p|\/div|\/li)\s*\/?>/gi, '\n')
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+        .split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+    return t === '' ? undefined : t;
+}
+
+/** A Perfex task's checklist as the app's list of daily goals, in Perfex order. */
+function checklistOf(row: Row): string[] | undefined {
+    const items = Array.isArray(row.checklist_items) ? (row.checklist_items as Row[]) : [];
+    const goals = [...items]
+        .sort((a, b) => (num(a.list_order) ?? 0) - (num(b.list_order) ?? 0))
+        .map((i) => str(i.description).trim())
+        .filter(Boolean);
+    return goals.length ? goals : undefined;
+}
+
+/** What a Perfex task is related to, as shown in the list. */
+function taskParentLabel(r: Row): string {
+    const rel = str(r.rel_type);
+    if (rel === 'project') return str((r.project_data as Row | undefined)?.name) || `Project ${str(r.rel_id)}`;
+    if (rel === 'customer') return `Customer ${str(r.rel_id)}`;
+    return rel ? `Related to ${rel} ${str(r.rel_id)}` : 'Not related to a project';
 }
 
 // Perfex project status → Client status.
@@ -156,6 +191,34 @@ const TYPES: Record<ImportType, TypeConfig> = {
         localSubtitle: (d) => [d.city, d.state].map(str).filter(Boolean).join(', '),
         localMatchKey: (d) => normalizeKey(d.name),
     },
+    tasks: {
+        model: CareTask,
+        endpoint: 'tasks',
+        perfexIdKey: 'id',
+        appIdKey: 'taskId',
+        kind: 'careTask',
+        // `clientId` / `contractId` are filled in separately from the task's
+        // Perfex project / customer (see attachTaskParent). Dates, assignees,
+        // followers, status, recurrence and timesheets are not taken: in the
+        // app those belong to shifts.
+        toApp: (r) => {
+            const rate = num(r.hourly_rate);
+            return compact({
+                title: text(r.name) ?? `Task ${str(r.id)}`,
+                notes: plainText(r.description),
+                checklist: checklistOf(r),
+                billRateCents: rate && rate > 0 ? Math.round(rate * 100) : undefined,
+                billable: str(r.billable) !== '0',
+            });
+        },
+        volatile: [],
+        title: (r) => str(r.name).trim() || `Task ${str(r.id)}`,
+        subtitle: taskParentLabel,
+        matchKey: (r) => normalizeKey(r.name),
+        localTitle: (d) => str(d.title),
+        localSubtitle: (d) => str(d.clientId ?? d.contractId ?? '') || 'Any client',
+        localMatchKey: (d) => normalizeKey(d.title),
+    },
     staffs: {
         model: Staff,
         endpoint: 'staffs',
@@ -225,7 +288,16 @@ async function fetchPerfexList(type: ImportType): Promise<Row[]> {
             `Perfex did not return ${cfg.endpoint} (${res.errorMessage}). Check that the API token is valid and not expired.`,
         );
     }
-    return res.rows.filter((r) => str(r[cfg.perfexIdKey]) !== '');
+    const rows = res.rows.filter((r) => str(r[cfg.perfexIdKey]) !== '');
+    if (type !== 'tasks') return rows;
+    // A recurring Perfex task spawns a copy per occurrence. Those copies are
+    // occurrences (shifts, in the app), not separate tasks, so they are left
+    // out as long as the task they repeat is itself in the list.
+    const ids = new Set(rows.map((r) => str(r.id)));
+    return rows.filter((r) => {
+        const from = str(r.is_recurring_from);
+        return from === '' || from === '0' || !ids.has(from);
+    });
 }
 
 /** The Perfex row mapped to the fields the app record stores. */
@@ -269,6 +341,32 @@ async function attachContract(row: Row, payload: Row): Promise<{ payload: Row; m
     return { payload: { ...payload, contractId: str(contract.contractId) }, missingCustomerId: null };
 }
 
+/**
+ * A Task keeps the relationship its Perfex task had: related to a project →
+ * that project's Client; related to a customer → that customer's Contract;
+ * anything else → a general task. The parent must already be in the app.
+ */
+function attachTaskParent(row: Row, payload: Row, clients: Map<string, Row>, contracts: Map<string, Row>): { payload: Row; blocked: string | null } {
+    const rel = str(row.rel_type);
+    const relId = str(row.rel_id);
+    if (rel === 'project' && relId !== '') {
+        const client = clients.get(relId);
+        if (!client) return { payload, blocked: `It belongs to the Perfex project "${taskParentLabel(row)}", which is not in the app as a client yet. Import that client first.` };
+        return { payload: { ...payload, clientId: str(client.clientId) }, blocked: null };
+    }
+    if (rel === 'customer' && relId !== '') {
+        const contract = contracts.get(relId);
+        if (!contract) return { payload, blocked: `It belongs to Perfex customer ${relId}, which is not in the app as a contract yet. Import that contract first.` };
+        return { payload: { ...payload, contractId: str(contract.contractId) }, blocked: null };
+    }
+    return { payload, blocked: null };
+}
+
+async function taskParents(): Promise<{ clients: Map<string, Row>; contracts: Map<string, Row> }> {
+    const [clients, contracts] = await Promise.all([loadLocals('projects'), loadLocals('customers')]);
+    return { clients: indexByPerfexId('projects', clients), contracts: indexByPerfexId('customers', contracts) };
+}
+
 // ── List ───────────────────────────────────────────────────────────────────
 
 /**
@@ -299,6 +397,8 @@ export interface ImportListItem {
      * must be imported or linked by hand first rather than pulled in silently.
      */
     missingCustomer?: { perfexId: string; title: string; needsReview: boolean };
+    /** Why this record cannot be imported yet (its parent is not in the app). */
+    blocked?: string;
 }
 
 export async function listImportable(type: ImportType): Promise<ImportListItem[]> {
@@ -321,6 +421,8 @@ export async function listImportable(type: ImportType): Promise<ImportListItem[]
         localCustomers = await loadLocals('customers');
         customerIndex = indexByPerfexId('customers', localCustomers);
     }
+
+    const parents = type === 'tasks' ? await taskParents() : null;
 
     const items: ImportListItem[] = [];
     for (const row of perfexRows) {
@@ -356,6 +458,12 @@ export async function listImportable(type: ImportType): Promise<ImportListItem[]
             } else if (localCustomer) {
                 payload = { ...payload, contractId: str(localCustomer.contractId) };
             }
+        }
+
+        if (parents) {
+            const t = attachTaskParent(row, payload, parents.clients, parents.contracts);
+            payload = t.payload;
+            if (t.blocked) item.blocked = t.blocked;
         }
 
         const local = byPerfexId.get(perfexId);
@@ -410,6 +518,8 @@ interface Prepared {
     local: Row | null;
     diffs: FieldDiff[];
     missingCustomerId: string | null;
+    /** Why this record cannot be written yet, or null. */
+    blocked: string | null;
 }
 
 async function prepare(type: ImportType, perfexId: string, linkTo?: string | null): Promise<Prepared> {
@@ -425,6 +535,13 @@ async function prepare(type: ImportType, perfexId: string, linkTo?: string | nul
         const t = await attachContract(row, payload);
         payload = t.payload;
         missingCustomerId = t.missingCustomerId;
+    }
+    let blocked: string | null = null;
+    if (type === 'tasks') {
+        const parents = await taskParents();
+        const t = attachTaskParent(row, payload, parents.clients, parents.contracts);
+        payload = t.payload;
+        blocked = t.blocked;
     }
 
     const locals = await loadLocals(type);
@@ -450,7 +567,7 @@ async function prepare(type: ImportType, perfexId: string, linkTo?: string | nul
 
     const base = local ? (((local.perfexRef as Row | undefined)?.snapshot as Row | undefined) ?? null) : null;
     const diffs = local ? diffRecord(payload, local, base, cfg.volatile) : [];
-    return { cfg, perfexId, title: cfg.title(row), payload, local, diffs, missingCustomerId };
+    return { cfg, perfexId, title: cfg.title(row), payload, local, diffs, missingCustomerId, blocked };
 }
 
 export async function getImportDetail(type: ImportType, perfexId: string, linkTo?: string | null): Promise<ImportDetail> {
@@ -525,6 +642,8 @@ async function applyOne(item: ImportRequestItem, by: string): Promise<ImportResu
             );
         }
 
+        if (p.blocked) throw new ImportError(409, 'missing_parent', p.blocked);
+
         if (item.action === 'import') {
             if (p.local) {
                 throw new ImportError(409, 'already_imported', 'This Perfex record is already in the app. Review its differences instead.');
@@ -575,6 +694,9 @@ async function applyOne(item: ImportRequestItem, by: string): Promise<ImportResu
         await cfg.model.updateOne({ _id: p.local._id }, { $set }, { strict: false });
 
         const fieldsUpdated = Object.keys(resolution.set);
+        // A task's goals, notes and rates are copied onto its shifts; carry the
+        // change to the ones that have not started.
+        if (item.type === 'tasks' && fieldsUpdated.length > 0) await propagateTask(localId, by);
         const fieldsKept = Object.keys(resolution.decisions).filter((f) => resolution.decisions[f] === 'local');
         return {
             ...base,
@@ -600,11 +722,12 @@ async function applyOne(item: ImportRequestItem, by: string): Promise<ImportResu
     }
 }
 
-const TYPE_ORDER: Record<ImportType, number> = { customers: 0, staffs: 1, projects: 2 };
+const TYPE_ORDER: Record<ImportType, number> = { customers: 0, staffs: 1, projects: 2, tasks: 3 };
 
 /**
- * Apply a batch. Each item succeeds or fails on its own; contracts go first so
- * a project and its contract can be imported in one request.
+ * Apply a batch. Each item succeeds or fails on its own; parents go first
+ * (contracts, then clients, then tasks) so a record and what it belongs to
+ * can be imported in one request.
  */
 export async function applyImport(items: ImportRequestItem[], by: string): Promise<ImportResultItem[]> {
     const ordered = [...items].sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type]);

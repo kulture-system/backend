@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { PerfexRefSchema, type PerfexRef } from '@/models/Contract';
 
 /**
  * CareTask — a reusable piece of work that shifts can be attached to: its
@@ -12,8 +13,15 @@ import mongoose from 'mongoose';
 export interface CareTaskDocument extends mongoose.Document {
     taskId: string; // TK-000012
     title: string;
-    /** The client this task is for; null = usable for any client. */
+    /**
+     * What the task belongs to, narrowest first: one client (`clientId`), every
+     * client of one contract (`contractId`), or neither = usable for any client.
+     * At most one of the two is set.
+     */
     clientId?: string | null;
+    contractId?: string | null;
+    /** Present when imported from a Perfex task: { id, snapshot, importedAt, refreshedAt, by }. */
+    perfexRef?: PerfexRef;
     /** Daily goals / ADLs, copied onto each attached shift to be ticked off. */
     checklist: string[];
     notes?: string;
@@ -32,6 +40,9 @@ const CareTaskSchema = new mongoose.Schema<CareTaskDocument>(
         taskId: { type: String, required: true, unique: true },
         title: { type: String, required: true, trim: true },
         clientId: { type: String, default: null, index: true },
+        contractId: { type: String, default: null, index: true },
+        // Set when the task was imported from a Perfex task (see perfexImport).
+        perfexRef: { type: PerfexRefSchema, default: undefined },
         checklist: { type: [String], default: [] },
         notes: { type: String },
         billRateCents: { type: Number, default: null },
@@ -43,6 +54,8 @@ const CareTaskSchema = new mongoose.Schema<CareTaskDocument>(
     },
     { timestamps: true },
 );
+
+CareTaskSchema.index({ 'perfexRef.id': 1 }, { unique: true, sparse: true });
 
 export default (mongoose.models.CareTask as mongoose.Model<CareTaskDocument>)
     || mongoose.model<CareTaskDocument>('CareTask', CareTaskSchema);

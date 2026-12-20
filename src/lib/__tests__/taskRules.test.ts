@@ -41,6 +41,10 @@ test('a task for one client cannot be used for another; a general task can', () 
     assert.match(taskProblem(task, 'CL-000002', true) ?? '', /different client/);
     assert.equal(taskProblem(task, 'CL-000001', true), null);
     assert.equal(taskProblem({ ...task, clientId: null }, 'CL-000002', true), null);
+    // a contract's task serves every client of that contract, and no other
+    const forContract = { ...task, clientId: null, contractId: 'CN-000001' };
+    assert.equal(taskProblem(forContract, 'CL-000002', true, 'CN-000001'), null);
+    assert.match(taskProblem(forContract, 'CL-000009', true, 'CN-000002') ?? '', /different contract/);
 });
 
 test('an inactive task cannot be attached, but stays valid on shifts that already use it', () => {

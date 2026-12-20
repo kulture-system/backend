@@ -254,7 +254,10 @@ async function withTask(input: Obj, clientId: string, currentTaskId: string | nu
     const task = (await CareTask.findOne({ taskId }).lean()) as unknown as TaskValues | null;
     if (!task) throw new ShiftError(404, 'task_not_found', `No task with ID ${taskId}.`);
     const attaching = taskId !== currentTaskId;
-    const problem = taskProblem(task, clientId, attaching);
+    const contractId = task.contractId && !task.clientId
+        ? ((await Client.findOne({ clientId }).select('contractId').lean()) as { contractId?: string } | null)?.contractId ?? null
+        : null;
+    const problem = taskProblem(task, clientId, attaching, contractId);
     if (problem) throw new ShiftError(400, 'task_not_usable', problem);
     return { input: applyTaskToInput(input, task, attaching, currentTitle), taskId };
 }

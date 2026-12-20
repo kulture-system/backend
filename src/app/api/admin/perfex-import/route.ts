@@ -31,7 +31,7 @@ function fail(err: unknown) {
 }
 
 /**
- * GET /api/admin/perfex-import?type=customers|projects|staffs
+ * GET /api/admin/perfex-import?type=customers|projects|tasks|staffs
  * Live list of what Perfex has, each marked new / in sync / changed /
  * possible duplicate against the app's records. Reads only.
  */
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
         if (!(await adminEmail())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         const type = new URL(request.url).searchParams.get('type');
         if (!isImportType(type)) {
-            return NextResponse.json({ error: 'type must be customers, projects or staffs.' }, { status: 400 });
+            return NextResponse.json({ error: 'type must be customers, projects, tasks or staffs.' }, { status: 400 });
         }
         await dbConnect();
         const [items, owner] = await Promise.all([listImportable(type), getDataOwner()]);

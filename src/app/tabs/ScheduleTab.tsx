@@ -29,9 +29,9 @@ interface Shift {
     status: Status; statusLabel: string; lateIn?: boolean; lateOut?: boolean; overdueClockIn: boolean;
     clockedInAt: string | null; clockedOutAt: string | null; cancelReason: string | null; locked: boolean;
 }
-interface ClientRow { clientId: string; name: string; status: string }
+interface ClientRow { clientId: string; name: string; status: string; contractId?: string }
 interface TaskRow {
-    taskId: string; title: string; clientId: string | null; checklist: string[]; notes?: string;
+    taskId: string; title: string; clientId: string | null; contractId?: string | null; checklist: string[]; notes?: string;
     billRateCents: number | null; payRateCents: number | null; active: boolean;
 }
 interface StaffRow { staffid: string; firstname?: string; lastname?: string; active?: string | number | boolean }
@@ -262,13 +262,18 @@ export function ScheduleTab() {
         return Array.from(ids).map((id) => ({ value: id, label: nameOf(id) })).sort((x, y) => x.label.localeCompare(y.label));
     }, [activeStaff, form?.caregiverIds, form?.followerIds, nameOf]);
 
-    // Tasks that fit the chosen client: its own and the general ones (plus whatever is already attached).
+    // A task fits a client when it is that client's, its contract's, or a general one.
+    const taskFits = useCallback((t: TaskRow, clientId: string) => {
+        if (t.clientId) return t.clientId === clientId;
+        if (t.contractId) return clients.find((c) => c.clientId === clientId)?.contractId === t.contractId;
+        return true;
+    }, [clients]);
     const taskOptions = useMemo(() => [
         { value: "", label: "No task — standalone shift" },
         ...tasks
-            .filter((t) => t.taskId === form?.taskId || (t.active && (!t.clientId || t.clientId === form?.clientId)))
+            .filter((t) => t.taskId === form?.taskId || (t.active && taskFits(t, form?.clientId || "")))
             .map((t) => ({ value: t.taskId, label: t.title, hint: t.taskId })),
-    ], [tasks, form?.taskId, form?.clientId]);
+    ], [tasks, form?.taskId, form?.clientId, taskFits]);
     const task = tasks.find((t) => t.taskId === form?.taskId) || null;
     const rate = (c: number | null) => (c ? `$${(c / 100).toFixed(2)}/hr` : null);
 
@@ -538,7 +543,7 @@ export function ScheduleTab() {
                                 id="sf-client"
                                 value={form.clientId}
                                 // A task tied to another client cannot follow the shift to this one.
-                                onChange={(v) => patch({ clientId: v, taskId: task?.clientId && task.clientId !== v ? "" : form.taskId })}
+                                onChange={(v) => patch({ clientId: v, taskId: task && !taskFits(task, v) ? "" : form.taskId })}
                                 options={clientOptions}
                                 placeholder="Choose a client"
                                 disabled={readOnly || saving}

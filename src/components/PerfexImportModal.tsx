@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * Backed by /api/admin/perfex-import (list + apply) and …/detail (comparison).
  */
 
-export type PerfexImportType = "customers" | "projects" | "staffs";
+export type PerfexImportType = "customers" | "projects" | "tasks" | "staffs";
 
 type ItemStatus = "new" | "possible_duplicate" | "conflict" | "update_available" | "in_sync";
 type Choice = "perfex" | "local";
@@ -31,6 +31,8 @@ interface ListItem {
     summary?: DiffSummary;
     candidates?: Candidate[];
     missingCustomer?: { perfexId: string; title: string; needsReview: boolean };
+    /** Why it cannot be imported yet (what it belongs to is not in the app). */
+    blocked?: string;
 }
 interface FieldDiff { field: string; perfex: unknown; local: unknown; state: FieldState; suggested: Choice | null }
 interface Detail {
@@ -53,6 +55,7 @@ interface ResultItem {
 const NOUN: Record<PerfexImportType, { one: string; many: string; perfex: string; lands: string }> = {
     customers: { one: "contract", many: "contracts", perfex: "customers", lands: "Each one you import becomes a Contract in this app; the Perfex customer is left as it is." },
     projects: { one: "client", many: "clients", perfex: "projects", lands: "Each one you import becomes a Client in this app; the Perfex project is left as it is." },
+    tasks: { one: "task", many: "tasks", perfex: "tasks", lands: "Each one you import becomes a Task in this app with its name, notes, checklist and rate; who works it and when is set on shifts. The Perfex task is left as it is." },
     staffs: { one: "staff member", many: "staff", perfex: "staff", lands: "Nothing changes in the app until you choose it." },
 };
 
@@ -208,7 +211,7 @@ export function PerfexImportModal({ type, open, onClose, onChanged }: Props) {
     }, [items, filter, search]);
 
     /** A "not in app" record can be bulk-imported unless its contract needs a decision first. */
-    const canBulkImport = (it: ListItem) => it.status === "new" && !it.missingCustomer?.needsReview;
+    const canBulkImport = (it: ListItem) => it.status === "new" && !it.missingCustomer?.needsReview && !it.blocked;
     const selectable = visible.filter(canBulkImport);
     const allVisibleSelected = selectable.length > 0 && selectable.every((it) => selected.has(it.perfexId));
 
@@ -581,6 +584,9 @@ export function PerfexImportModal({ type, open, onClose, onChanged }: Props) {
                                                                 : `Its contract "${it.missingCustomer.title}" will be imported with it.`}
                                                         </p>
                                                     )}
+                                                    {it.blocked && (
+                                                        <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-400">{it.blocked}</p>
+                                                    )}
                                                     {it.status === "possible_duplicate" && it.candidates && (
                                                         <div className="mt-2 flex flex-wrap items-center gap-2">
                                                             <span className="text-[11px] text-text-secondary">Looks like:</span>
@@ -604,7 +610,7 @@ export function PerfexImportModal({ type, open, onClose, onChanged }: Props) {
                                                         <button
                                                             type="button"
                                                             onClick={() => setReview({ item: it })}
-                                                            disabled={it.status === "new" && !!it.missingCustomer?.needsReview}
+                                                            disabled={!!it.blocked || (it.status === "new" && !!it.missingCustomer?.needsReview)}
                                                             className="rounded-lg ui-card-soft px-3 py-1.5 text-xs font-bold text-text-secondary hover:text-text-primary disabled:opacity-40"
                                                         >
                                                             {it.status === "new" ? "Preview" : it.status === "possible_duplicate" ? "Import as separate" : "Review"}

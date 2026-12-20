@@ -9,6 +9,7 @@
  */
 import CareTask from '@/models/CareTask';
 import Client from '@/models/Client';
+import Contract from '@/models/Contract';
 import Shift from '@/models/Shift';
 import ShiftSeries from '@/models/ShiftSeries';
 import { nextEntityId } from '@/lib/entityIds';
@@ -37,6 +38,13 @@ async function taskFields(input: Obj, creating: boolean): Promise<Obj> {
         if (clientId && !(await Client.exists({ clientId }))) throw new RecordError(404, 'client_not_found', `No client with ID ${clientId}.`);
         out.clientId = clientId;
     }
+    if (input.contractId !== undefined || creating) {
+        const contractId = input.contractId ? String(input.contractId) : null;
+        if (contractId && !(await Contract.exists({ contractId }))) throw new RecordError(404, 'contract_not_found', `No contract with ID ${contractId}.`);
+        out.contractId = contractId;
+    }
+    // One client is narrower than its contract, so a client's task does not also name a contract.
+    if (out.clientId) out.contractId = null;
     if (input.checklist !== undefined) {
         if (!Array.isArray(input.checklist)) throw bad('checklist must be a list of goals.');
         out.checklist = input.checklist.map((c) => String(c).trim()).filter(Boolean);
@@ -49,10 +57,17 @@ async function taskFields(input: Obj, creating: boolean): Promise<Obj> {
     return out;
 }
 
-/** Tasks, each with how many shifts use it. `clientId` also returns the tasks usable for any client. */
+/** Tasks, each with how many shifts use it. `clientId` returns every task a shift for that client can use. */
 export async function listTasks(filter: { clientId?: string; active?: boolean } = {}) {
     const query: Obj = {};
-    if (filter.clientId) query.$or = [{ clientId: filter.clientId }, { clientId: null }];
+    if (filter.clientId) {
+        const client = (await Client.findOne({ clientId: filter.clientId }).select('contractId').lean()) as { contractId?: string } | null;
+        query.$or = [
+            { clientId: filter.clientId },
+            { clientId: null, contractId: null },
+            ...(client?.contractId ? [{ clientId: null, contractId: client.contractId }] : []),
+        ];
+    }
     if (filter.active !== undefined) query.active = filter.active;
     const tasks = (await CareTask.find(query).sort({ active: -1, title: 1 }).lean()) as unknown as Obj[];
     const counts = (await Shift.aggregate([
@@ -74,18 +89,34 @@ export async function updateTask(taskId: string, input: Obj, by: string) {
     if (!task) throw new RecordError(404, 'task_not_found', `No task with ID ${taskId}.`);
     const fields = await taskFields(input, false);
 
-    // Narrowing a task to one client must not strand shifts it already serves elsewhere.
-    if (fields.clientId && fields.clientId !== task.clientId) {
-        const elsewhere = await Shift.countDocuments({ taskId, clientId: { $ne: String(fields.clientId) }, cancelledAt: null });
+    // Narrowing a task must not strand shifts it already serves elsewhere.
+    const clientId = fields.clientId !== undefined ? fields.clientId : task.clientId;
+    const contractId = fields.clientId ? null : (fields.contractId !== undefined ? fields.contractId : task.contractId);
+    if ((clientId && clientId !== task.clientId) || (contractId && contractId !== task.contractId)) {
+        const allowed = clientId
+            ? [String(clientId)]
+            : ((await Client.find({ contractId }).select('clientId').lean()) as unknown as Array<{ clientId: string }>).map((c) => c.clientId);
+        const elsewhere = await Shift.countDocuments({ taskId, clientId: { $nin: allowed }, cancelledAt: null });
         if (elsewhere > 0) {
-            throw new RecordError(409, 'task_in_use', `This task is used by ${elsewhere} shift${elsewhere === 1 ? '' : 's'} for other clients, so it cannot be limited to one client.`);
+            throw new RecordError(409, 'task_in_use', `This task is used by ${elsewhere} shift${elsewhere === 1 ? '' : 's'} for other clients, so it cannot be limited ${clientId ? 'to one client' : 'to that contract'}.`);
         }
     }
+    if (fields.contractId && fields.clientId === undefined) fields.clientId = null;
 
     Object.assign(task, fields, { updatedBy: by });
     await task.save();
 
-    // Carry the change to shifts that have not started, and to recurring patterns.
+    return { task: task.toObject(), shiftsUpdated: await propagateTask(taskId, by) };
+}
+
+/**
+ * Copy a task's current goals, notes and rates onto the shifts attached to it
+ * that have not started, and onto recurring patterns. Returns how many shifts
+ * changed. Started, invoiced and cancelled shifts keep what they had.
+ */
+export async function propagateTask(taskId: string, by: string): Promise<number> {
+    const task = await CareTask.findOne({ taskId });
+    if (!task) return 0;
     const shared = {
         notes: task.notes ?? '',
         billRateCents: task.billRateCents ?? null,
@@ -97,6 +128,5 @@ export async function updateTask(taskId: string, input: Obj, by: string) {
         $set: { ...shared, checklist: task.checklist.map((description, i) => ({ id: `c${i + 1}`, description, done: false })), updatedBy: by },
     });
     await ShiftSeries.updateMany({ taskId }, { $set: { ...shared, checklist: task.checklist, updatedBy: by } });
-
-    return { task: task.toObject(), shiftsUpdated: updated.modifiedCount };
+    return updated.modifiedCount;
 }
