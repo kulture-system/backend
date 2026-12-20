@@ -120,7 +120,15 @@ export function shiftAsMobileTask(
         project_data: client ? {
             id: client.clientId,
             name: client.name,
-            client_data: { company: contractName },
+            // The mobile shift screen reads the contact card (phone, address) from here.
+            client_data: {
+                company: contractName,
+                phonenumber: client.phone ?? '',
+                address: client.address ?? '',
+                city: client.city ?? '',
+                state: client.state ?? '',
+                zip: client.zip ?? '',
+            },
             customfields: [
                 ...field('Client Phone', client.phone),
                 ...field('Service Address', client.address),
@@ -169,18 +177,39 @@ export function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: n
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-/**
- * Why a clock-in at (lat, lng) is refused for this client, or null. Matches
- * the Perfex path: enforced only when the phone sent its position and the
- * client has coordinates; the radius defaults to 50 m.
- */
-export function geofenceProblem(client: MobileClient | null, lat: unknown, lng: unknown): string | null {
-    if (lat === undefined || lat === null || lng === undefined || lng === null) return null;
-    if (!client || typeof client.lat !== 'number' || typeof client.lng !== 'number') return null;
+/** Clock-in is allowed within this many metres when the client sets no radius of its own. */
+export const DEFAULT_GEOFENCE_M = 50;
+
+/** The clock-in radius of a client, in metres. */
+export const geofenceRadius = (client: Pick<MobileClient, 'geofenceRadiusM'> | null): number =>
+    (client?.geofenceRadiusM && client.geofenceRadiusM > 0 ? client.geofenceRadiusM : DEFAULT_GEOFENCE_M);
+
+/** Does this client have a location to check clock-ins against? */
+export function hasSiteLocation<T extends Pick<MobileClient, 'lat' | 'lng'>>(client: T | null): client is T & { lat: number; lng: number } {
+    return !!client && typeof client.lat === 'number' && typeof client.lng === 'number';
+}
+
+/** How far (lat, lng) is from the client's location, in whole metres; null when either is unknown. */
+export function distanceFromSite(client: Pick<MobileClient, 'lat' | 'lng'> | null, lat: unknown, lng: unknown): number | null {
+    if (!hasSiteLocation(client)) return null;
+    if (lat === undefined || lat === null || lat === '' || lng === undefined || lng === null || lng === '') return null;
     const userLat = Number(lat);
     const userLng = Number(lng);
     if (!Number.isFinite(userLat) || !Number.isFinite(userLng)) return null;
-    const allowed = client.geofenceRadiusM && client.geofenceRadiusM > 0 ? client.geofenceRadiusM : 50;
-    const dist = distanceMeters(userLat, userLng, client.lat, client.lng);
-    return dist > allowed ? `Out of Range. You are ${Math.round(dist)}m away from the facility.` : null;
+    return Math.round(distanceMeters(userLat, userLng, client.lat, client.lng));
+}
+
+/**
+ * Why a clock-in at (lat, lng) is refused for this client, or null.
+ *
+ * A client with a location requires the phone's position: without it the
+ * clock-in is refused, so skipping the position cannot skip the check. (The
+ * Perfex path only checks when a position is sent.) A client with no
+ * location has no check.
+ */
+export function geofenceProblem(client: MobileClient | null, lat: unknown, lng: unknown): string | null {
+    if (!hasSiteLocation(client)) return null;
+    const dist = distanceFromSite(client, lat, lng);
+    if (dist === null) return 'Your location is needed to start a shift at this site. Turn on location for the app and try again.';
+    return dist > geofenceRadius(client) ? `Out of Range. You are ${dist}m away from the facility.` : null;
 }

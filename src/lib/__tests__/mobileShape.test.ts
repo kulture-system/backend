@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    compileShiftNote, entryAsMobileTimesheet, geofenceProblem, isAppShiftId, localStamp, mobileStatus, shiftAsMobileTask,
+    compileShiftNote, distanceFromSite, entryAsMobileTimesheet, geofenceProblem, geofenceRadius, isAppShiftId, localStamp, mobileStatus, shiftAsMobileTask,
 } from '../scheduling/mobileShape.ts';
 
 const tz = 'America/Los_Angeles';
@@ -47,6 +47,10 @@ test('a shift is served in the task shape the mobile screens read', () => {
     assert.equal(labels['Geo Radius (meters)'], '80');
     assert.equal(t.project_data!.extracted_city, 'Tacoma');
     assert.equal(t.project_data!.client_data.company, 'Corporate Contract');
+    // the contact card on the mobile shift screen
+    assert.equal(t.project_data!.client_data.address, '1 Main St');
+    assert.equal(t.project_data!.client_data.phonenumber, '');
+    assert.equal(shiftAsMobileTask(shift, { ...client, phone: '253-555-0100' }, [], '7', tz).project_data!.client_data.phonenumber, '253-555-0100');
 });
 
 test('a caregiver sees only their own time entries, and a finish date once clocked out', () => {
@@ -72,9 +76,17 @@ test('the saved note gathers notes, answers and the checklist', () => {
     assert.equal(compileShiftNote('', [], []), 'Completed via Pristine Mobile App');
 });
 
-test('geofence applies only when the phone sent a position and the client has one', () => {
-    assert.equal(geofenceProblem(client, undefined, undefined), null);
+test('a client with a location needs the phone to be there; a client without one has no check', () => {
+    assert.match(geofenceProblem(client, undefined, undefined) ?? '', /location is needed/);
+    assert.match(geofenceProblem(client, 'x', -122.44) ?? '', /location is needed/);
     assert.equal(geofenceProblem({ ...client, lat: null }, 47.3, -122.4), null);
+    assert.equal(geofenceProblem({ ...client, lat: null }, undefined, undefined), null);
+    assert.equal(geofenceProblem(null, undefined, undefined), null);
+    assert.equal(distanceFromSite(client, 47.25, -122.44), 0);
+    assert.equal(distanceFromSite(client, null, null), null);
+    assert.equal(distanceFromSite({ lat: null, lng: null }, 47.25, -122.44), null);
+    assert.equal(geofenceRadius(client), 80);
+    assert.equal(geofenceRadius({ geofenceRadiusM: 0 }), 50);
     assert.equal(geofenceProblem(client, 47.2502, -122.4401), null); // ~25 m away
     assert.match(geofenceProblem(client, 47.26, -122.44) ?? '', /Out of Range\. You are \d+m away/);
     // no radius set → 50 m

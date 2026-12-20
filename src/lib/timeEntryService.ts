@@ -8,12 +8,14 @@ import TimeEntry, { type TimeEntryDocument } from '@/models/TimeEntry';
 import Shift from '@/models/Shift';
 import Client from '@/models/Client';
 import Staff from '@/models/Staff';
+import ServiceReport from '@/models/ServiceReport';
 import { RecordError } from '@/lib/clientService';
 import { getBusinessTimezone } from '@/lib/scheduling/shiftService';
 import { addDays, atLocalTime, isDateKey, parseLocalDateTime, toZonedParts } from '@/lib/scheduling/time';
 import { round2, shiftHours } from '@/lib/scheduling/hours';
 import { lateness } from '@/lib/scheduling/status';
 import { approveProblem, lockReason, shiftFromEntries, timesProblem } from '@/lib/scheduling/timeEntryRules';
+import { distanceFromSite, geofenceRadius, hasSiteLocation } from '@/lib/scheduling/mobileShape';
 
 type Obj = Record<string, unknown>;
 const bad = (message: string) => new RecordError(400, 'bad_input', message);
@@ -45,11 +47,14 @@ export async function listTimeEntries(f: { from?: string; to?: string; staffId?:
 
     const entries = (await TimeEntry.find(query).sort({ startAt: -1 }).limit(1000).lean()) as unknown as Array<TimeEntryDocument & Obj>;
     if (entries.length === 0) return { timezone: tz, entries: [] };
-    const [shifts, clients, staff] = await Promise.all([
+    const [shifts, clients, staff, reports] = await Promise.all([
         Shift.find({ shiftId: { $in: [...new Set(entries.map((e) => e.shiftId))] } }).select('shiftId title date shiftStart shiftEnd invoiceId').lean() as unknown as Promise<Obj[]>,
-        Client.find({ clientId: { $in: [...new Set(entries.map((e) => e.clientId))] } }).select('clientId name').lean() as unknown as Promise<Obj[]>,
+        Client.find({ clientId: { $in: [...new Set(entries.map((e) => e.clientId))] } }).select('clientId name lat lng geofenceRadiusM').lean() as unknown as Promise<Obj[]>,
         Staff.find({ staffid: { $in: [...new Set(entries.map((e) => e.staffId))] } }).select('staffid firstname lastname').lean() as unknown as Promise<Obj[]>,
+        ServiceReport.find({ timesheet_id: { $in: entries.map((e) => e.timeEntryId) } }).select('timesheet_id').lean() as unknown as Promise<Obj[]>,
     ]);
+    const clientById = new Map(clients.map((c) => [String(c.clientId), c as SiteClient]));
+    const hasReport = new Set(reports.map((r) => String(r.timesheet_id)));
     const shiftById = new Map(shifts.map((s) => [String(s.shiftId), s]));
     const clientName = new Map(clients.map((c) => [String(c.clientId), String(c.name)]));
     const staffName = new Map(staff.map((s) => [String(s.staffid), `${s.firstname ?? ''} ${s.lastname ?? ''}`.trim()]));
@@ -83,6 +88,9 @@ export async function listTimeEntries(f: { from?: string; to?: string; staffId?:
                 minutesLateIn: late.minutesLateIn,
                 minutesLateOut: late.minutesLateOut,
                 note: e.note ?? '',
+                location: clockInLocation(clientById.get(e.clientId) ?? null, e),
+                offSiteOut: OFF_SITE_OUT.test(e.note ?? ''),
+                hasReport: hasReport.has(e.timeEntryId),
                 edited: !!e.editedBy,
                 editedBy: e.editedBy ?? null,
                 editReason: e.editReason ?? null,
@@ -91,6 +99,58 @@ export async function listTimeEntries(f: { from?: string; to?: string; staffId?:
                 locked: lockReason(e, shift?.invoiceId as string | null | undefined),
             };
         }),
+    };
+}
+
+type SiteClient = { lat?: number | null; lng?: number | null; geofenceRadiusM?: number | null };
+/** The mobile app starts the note this way when a caregiver clocks out away from the site. */
+const OFF_SITE_OUT = /\[OFF-SITE CLOCK-OUT\]/;
+
+/**
+ * Where the caregiver was at clock-in, against the client's location.
+ * `none`: the client has no location to check. `unknown`: it has one but the
+ * entry carries no position (clocked in before the check, or corrected by the office).
+ */
+function clockInLocation(client: SiteClient | null, e: { startLat?: number | null; startLng?: number | null }) {
+    if (!hasSiteLocation(client)) return { state: 'none' as const, distanceM: null, radiusM: null };
+    const radiusM = geofenceRadius(client);
+    const distanceM = distanceFromSite(client, e.startLat, e.startLng);
+    if (distanceM === null) return { state: 'unknown' as const, distanceM, radiusM };
+    return { state: distanceM <= radiusM ? ('on_site' as const) : ('off_site' as const), distanceM, radiusM };
+}
+
+/** The care report the caregiver filed when clocking out of this entry. */
+export async function getCareReport(timeEntryId: string) {
+    const entry = (await TimeEntry.findOne({ timeEntryId }).lean()) as unknown as (TimeEntryDocument & Obj) | null;
+    if (!entry) throw new RecordError(404, 'time_entry_not_found', `No time entry with ID ${timeEntryId}.`);
+    const [report, shift, client, staff, tz] = await Promise.all([
+        ServiceReport.findOne({ timesheet_id: timeEntryId }).sort({ time_taken: -1 }).lean() as unknown as Promise<Obj | null>,
+        Shift.findOne({ shiftId: entry.shiftId }).select('shiftId title date').lean() as unknown as Promise<Obj | null>,
+        Client.findOne({ clientId: entry.clientId }).select('clientId name contractId lat lng geofenceRadiusM').lean() as unknown as Promise<(Obj & SiteClient) | null>,
+        Staff.findOne({ staffid: entry.staffId }).select('firstname lastname').lean() as unknown as Promise<Obj | null>,
+        getBusinessTimezone(),
+    ]);
+    if (!report) throw new RecordError(404, 'no_care_report', 'No care report was filed for this entry.');
+    const media = (m: unknown) => (m && typeof m === 'object' && (m as Obj).url ? { url: String((m as Obj).url) } : null);
+    return {
+        timezone: tz,
+        report: {
+            _id: String(report._id),
+            task_id: entry.shiftId,
+            staff_id: entry.staffId,
+            staff_name: `${staff?.firstname ?? ''} ${staff?.lastname ?? ''}`.trim() || `Staff ${entry.staffId}`,
+            time_taken: report.time_taken,
+            note: String(report.note ?? ''),
+            questionnaire: Array.isArray(report.questionnaire) ? report.questionnaire : [],
+            checklist_items: Array.isArray(report.checklist_items) ? report.checklist_items : [],
+            customer_signature: media(report.customer_signature),
+            staff_signature: media(report.staff_signature),
+        },
+        shift: { shiftId: entry.shiftId, title: String(shift?.title ?? ''), date: String(shift?.date ?? '') },
+        client: { clientId: entry.clientId, name: String(client?.name ?? entry.clientId) },
+        clockedIn: localInput(entry.startAt, tz),
+        clockedOut: localInput(entry.endAt, tz),
+        location: clockInLocation(client, entry),
     };
 }
 

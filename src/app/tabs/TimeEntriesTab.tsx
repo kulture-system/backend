@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, CircleAlert, Clock, Hourglass, Loader2, Pencil, Timer, Undo2 } from "lucide-react";
+import { Check, CircleAlert, Clock, Download, FileText, Hourglass, Loader2, MapPin, Pencil, Timer, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
 import { Select } from "@/components/crm/Select";
 import { Stat } from "@/components/crm/Stat";
 import { WeekNav, dayLabel } from "@/components/crm/WeekNav";
 import { addDays, toZonedParts, weekStartOf, zonedDateKey } from "@/lib/scheduling/time";
+import { downloadServiceReportPdf, toServiceReportPdfData } from "@/lib/pdf/serviceReport";
 
 /**
  * Timesheets: the time caregivers recorded on the app's shifts. The office
@@ -23,6 +24,33 @@ interface Entry {
     lateIn: boolean; lateOut: boolean; minutesLateIn: number; minutesLateOut: number;
     note: string; edited: boolean; editedBy: string | null; editReason: string | null;
     approved: boolean; approvedBy: string | null; locked: string | null;
+    location: SiteCheck; offSiteOut: boolean; hasReport: boolean;
+}
+/** Where the caregiver clocked in, against the client's location. */
+interface SiteCheck { state: "none" | "unknown" | "on_site" | "off_site"; distanceM: number | null; radiusM: number | null }
+interface CareReport {
+    report: {
+        _id: string; staff_name: string; time_taken: string | null; note: string;
+        questionnaire: Array<{ question?: string; answer?: string }>;
+        checklist_items: Array<{ id?: string; description?: string; finished?: unknown }>;
+        customer_signature: { url: string } | null; staff_signature: { url: string } | null;
+    };
+    shift: { shiftId: string; title: string; date: string };
+    client: { clientId: string; name: string };
+    clockedIn: string | null; clockedOut: string | null; location: SiteCheck;
+}
+const ticked = (v: unknown) => v === "1" || v === 1 || v === true;
+
+/** Where the caregiver clocked in. Nothing is shown for a client with no location to check. */
+function SitePill({ check }: { check: SiteCheck }) {
+    if (check.state === "none") return null;
+    if (check.state === "on_site") {
+        return <span className="crm-pill crm-pill--green" title={`Clocked in ${check.distanceM} m from the client's location (allowed: ${check.radiusM} m)`}><MapPin className="h-3 w-3" aria-hidden="true" /> On site</span>;
+    }
+    if (check.state === "off_site") {
+        return <span className="crm-pill crm-pill--red" title={`Clocked in ${check.distanceM} m from the client's location (allowed: ${check.radiusM} m)`}><MapPin className="h-3 w-3" aria-hidden="true" /> {check.distanceM} m away</span>;
+    }
+    return <span className="crm-pill" title="This client has a location, but no position was recorded at clock-in">No position</span>;
 }
 type View = "pending" | "approved" | "all";
 const VIEWS: Array<{ id: View; label: string }> = [
@@ -63,6 +91,42 @@ export function TimeEntriesTab() {
     const [editing, setEditing] = useState<Entry | null>(null);
     const [form, setForm] = useState({ startAt: "", endAt: "", reason: "" });
     const [formError, setFormError] = useState<string | null>(null);
+
+    const [reportFor, setReportFor] = useState<Entry | null>(null);
+    const [report, setReport] = useState<CareReport | null>(null);
+    const [reportError, setReportError] = useState<string | null>(null);
+    const [pdfBusy, setPdfBusy] = useState(false);
+
+    const openReport = async (e: Entry) => {
+        setReportFor(e);
+        setReport(null);
+        setReportError(null);
+        try {
+            const res = await fetch(`/api/admin/time-entries/${e.timeEntryId}`, { cache: "no-store" });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Could not load the care report.");
+            setReport(data);
+        } catch (err) {
+            setReportError(err instanceof Error ? err.message : "Could not load the care report.");
+        }
+    };
+
+    const downloadReport = async () => {
+        if (!report) return;
+        setPdfBusy(true);
+        setReportError(null);
+        try {
+            await downloadServiceReportPdf(toServiceReportPdfData(report.report, {
+                id: report.shift.shiftId,
+                name: report.shift.title || `Visit — ${report.client.name}`,
+                project_data: { name: report.client.name },
+            }));
+        } catch {
+            setReportError("Could not create the PDF. Try again.");
+        } finally {
+            setPdfBusy(false);
+        }
+    };
 
     const load = useCallback(async () => {
         setError(null);
@@ -259,6 +323,8 @@ export function TimeEntriesTab() {
                                                 <div className="mt-1 flex flex-wrap gap-1">
                                                     {e.lateIn && <span className="crm-pill crm-pill--red" title={`Clocked in ${e.minutesLateIn} min after the start`}>Late in {mins(e.minutesLateIn)}</span>}
                                                     {e.lateOut && <span className="crm-pill crm-pill--amber" title={`Clocked out ${e.minutesLateOut} min after the end`}>Late out {mins(e.minutesLateOut)}</span>}
+                                                    <SitePill check={e.location} />
+                                                    {e.offSiteOut && <span className="crm-pill crm-pill--amber" title="The caregiver clocked out away from the client's location and gave a reason. Open the report to read it.">Off-site clock-out</span>}
                                                     {e.edited && <span className="crm-pill crm-pill--violet" title={`Changed by ${e.editedBy}: ${e.editReason}`}>Edited</span>}
                                                 </div>
                                             </td>
@@ -274,6 +340,11 @@ export function TimeEntriesTab() {
                                                 </span>
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                                                {e.hasReport && (
+                                                    <button type="button" className="crm-btn crm-btn-ghost mr-1" onClick={() => openReport(e)} aria-label={`Care report from ${e.staffName}, ${dayLabel(e.date)}`}>
+                                                        <FileText className="h-3.5 w-3.5" /> Report
+                                                    </button>
+                                                )}
                                                 {e.locked ? (
                                                     <span className="text-xs text-text-muted" title={e.locked}>Locked</span>
                                                 ) : e.approved ? (
@@ -334,6 +405,89 @@ export function TimeEntriesTab() {
                     </div>
                     {formError && <p role="alert" className="rounded-xl bg-[var(--crm-red-soft)] px-3.5 py-2.5 text-sm text-[var(--crm-red)] sm:col-span-2">{formError}</p>}
                 </div>
+            </Dialog>
+
+            <Dialog
+                open={!!reportFor}
+                size="lg"
+                busy={pdfBusy}
+                onClose={() => setReportFor(null)}
+                title="Care report"
+                description={reportFor ? `${reportFor.staffName} · ${reportFor.clientName} · ${dayLabel(reportFor.date)}, ${clock(reportFor.startAt)} – ${clock(reportFor.endAt)}` : undefined}
+                footer={(
+                    <>
+                        <button type="button" className="crm-btn crm-btn-secondary" onClick={() => setReportFor(null)} disabled={pdfBusy}>Close</button>
+                        <button type="button" className="crm-btn crm-btn-primary" onClick={downloadReport} disabled={!report || pdfBusy}>
+                            {pdfBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download PDF
+                        </button>
+                    </>
+                )}
+            >
+                {reportError && <p role="alert" className="mb-4 rounded-xl bg-[var(--crm-red-soft)] px-3.5 py-2.5 text-sm text-[var(--crm-red)]">{reportError}</p>}
+                {!report && !reportError && <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-[var(--crm-accent-text)]" /></div>}
+                {report && (
+                    <div className="space-y-6 text-[15px]">
+                        <section aria-label="Clock-in location" className="flex flex-wrap items-center gap-2 text-sm text-text-secondary">
+                            <SitePill check={report.location} />
+                            <span>
+                                {report.location.state === "none" && "This client has no location set, so clock-in was not checked against a place."}
+                                {report.location.state === "unknown" && "No position was recorded at clock-in."}
+                                {(report.location.state === "on_site" || report.location.state === "off_site")
+                                    && `Clocked in ${report.location.distanceM} m from the client's location (allowed: ${report.location.radiusM} m).`}
+                            </span>
+                        </section>
+
+                        {report.report.note.trim() && (
+                            <section>
+                                <h3 className="crm-label">Shift notes</h3>
+                                <p className="whitespace-pre-wrap text-text-primary">{report.report.note}</p>
+                            </section>
+                        )}
+
+                        {report.report.checklist_items.length > 0 && (
+                            <section>
+                                <h3 className="crm-label">Checklist</h3>
+                                <ul className="space-y-1.5">
+                                    {report.report.checklist_items.map((c, i) => (
+                                        <li key={c.id ?? i} className="flex items-start gap-2">
+                                            <span className={cn("crm-pill shrink-0", ticked(c.finished) ? "crm-pill--green" : "crm-pill--amber")}>{ticked(c.finished) ? "Done" : "Not done"}</span>
+                                            <span className="text-text-primary">{c.description}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        )}
+
+                        {report.report.questionnaire.length > 0 && (
+                            <section>
+                                <h3 className="crm-label">Clinical questions</h3>
+                                <dl className="divide-y divide-[var(--crm-border)]">
+                                    {report.report.questionnaire.map((q, i) => (
+                                        <div key={i} className="py-2.5">
+                                            <dt className="text-sm text-text-muted">{q.question}</dt>
+                                            <dd className="mt-0.5 whitespace-pre-wrap text-text-primary">{q.answer || "—"}</dd>
+                                        </div>
+                                    ))}
+                                </dl>
+                            </section>
+                        )}
+
+                        <section>
+                            <h3 className="crm-label">Signatures</h3>
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                {([["Caregiver", report.report.staff_signature], ["Client", report.report.customer_signature]] as const).map(([who, sig]) => (
+                                    <figure key={who} className="rounded-xl border border-[var(--crm-border)] p-3">
+                                        <figcaption className="text-xs text-text-muted">{who}</figcaption>
+                                        {sig
+                                            // eslint-disable-next-line @next/next/no-img-element -- a signature image from the upload store, shown as filed
+                                            ? <img src={sig.url} alt={`${who} signature`} className="mt-2 h-20 max-w-full rounded bg-white object-contain" />
+                                            : <p className="mt-2 text-sm text-text-muted">Not signed</p>}
+                                    </figure>
+                                ))}
+                            </div>
+                        </section>
+                    </div>
+                )}
             </Dialog>
         </div>
     );

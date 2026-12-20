@@ -2,9 +2,21 @@ import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
 import { errorResponse, readJson } from '@/lib/adminApi';
 import { requirePermission } from '@/lib/access';
-import { editTimeEntry, unapproveTimeEntry } from '@/lib/timeEntryService';
+import { editTimeEntry, getCareReport, unapproveTimeEntry } from '@/lib/timeEntryService';
 
 export const dynamic = 'force-dynamic';
+
+/** GET /api/admin/time-entries/:id — the care report filed at clock-out, with where the caregiver clocked in. */
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+    try {
+        const { id } = await params;
+        await requirePermission('timesheets', 'view');
+        await dbConnect();
+        return NextResponse.json(await getCareReport(id));
+    } catch (err) {
+        return errorResponse(err, 'Time entries');
+    }
+}
 
 /**
  * PATCH /api/admin/time-entries/:id

@@ -121,6 +121,17 @@ function checklistOf(row: Row): string[] | undefined {
     return goals.length ? goals : undefined;
 }
 
+/**
+ * A custom field's value by a word its label contains. The clock-in check and
+ * the mobile app find the location fields this way, so a project whose label
+ * is worded differently ("GPS Latitude") still brings its location over.
+ */
+function customFieldLike(row: Row, word: string): unknown {
+    const fields = Array.isArray(row.customfields) ? (row.customfields as Row[]) : [];
+    const hit = fields.find((f) => str(f.label).toLowerCase().includes(word) && str(f.value).trim() !== '');
+    return hit?.value;
+}
+
 /** What a Perfex task is related to, as shown in the list. */
 function taskParentLabel(r: Row): string {
     const rel = str(r.rel_type);
@@ -181,9 +192,9 @@ const TYPES: Record<ImportType, TypeConfig> = {
                 city: text(r.city) ?? text(customField(r, 'City')),
                 state: text(r.state) ?? text(customField(r, 'State')),
                 zip: text(r.zip) ?? text(customField(r, 'Zip Code')),
-                lat: num(r.lat) ?? num(customField(r, 'Latitude')) ?? undefined,
-                lng: num(r.lng) ?? num(customField(r, 'Longitude')) ?? undefined,
-                geofenceRadiusM: num(customField(r, 'Geo Radius (meters)')) ?? undefined,
+                lat: num(r.lat) ?? num(customField(r, 'Latitude') ?? customFieldLike(r, 'latitude')) ?? undefined,
+                lng: num(r.lng) ?? num(customField(r, 'Longitude') ?? customFieldLike(r, 'longitude')) ?? undefined,
+                geofenceRadiusM: num(customField(r, 'Geo Radius (meters)') ?? customFieldLike(r, 'radius')) ?? undefined,
                 schedule: text(customField(r, 'Client Schedule')),
                 preferredCaregiver: text(customField(r, 'Preferred Caregiver')),
                 authorizedHours: num(customField(r, 'Authorized Hours')) ?? undefined,
