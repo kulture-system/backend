@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useGetProjectsQuery } from "@/lib/features/api/perfexApi";
 import { PerfexImportButton } from "@/components/PerfexImportModal";
+import { Pagination, usePaged } from "@/components/crm/Pagination";
 import { Loader2, AlertCircle, Folder, CheckCircle2, X, CalendarDays, BarChart, DollarSign, Clock, MapPin, Building2, ListTodo, Search } from "lucide-react";
 
 const STATUS_MAP: Record<string, { label: string; cls: string }> = {
@@ -24,6 +25,7 @@ export function ProjectsTab() {
     const filtered = search.trim()
         ? projects.filter(p => `${p.name} ${p.description || ''}`.toLowerCase().includes(search.toLowerCase()))
         : projects;
+    const pages = usePaged(filtered, search.trim().toLowerCase());
 
     if (isLoading) return <div className="flex justify-center py-20"><Loader2 className="h-10 w-10 text-cyan-500 animate-spin" /></div>;
     if (error) return (
@@ -70,7 +72,7 @@ export function ProjectsTab() {
                                         {search ? `No projects matching "${search}".` : "No projects found."}
                                     </td>
                                 </tr>
-                            ) : filtered.map((project) => {
+                            ) : pages.rows.map((project) => {
                                 const statusInfo = STATUS_MAP[project.status] ?? { label: `Status ${project.status}`, cls: "bg-white/[0.02] text-slate-500 border border-white/[0.04]" };
                                 const isOverdue = project.deadline && new Date(project.deadline) < new Date() && project.status !== "5";
                                 return (
@@ -115,7 +117,8 @@ export function ProjectsTab() {
                         </tbody>
                     </table>
                 </div>
-                {filtered.length > 0 && (
+                <Pagination paged={pages} noun="projects" className="border-t border-white/[0.04] p-3" />
+                {filtered.length > 0 && pages.pageCount <= 1 && (
                     <div className="p-3 border-t border-white/[0.04] bg-white/[0.01] text-[10px] font-bold text-slate-500 text-right uppercase tracking-wider">
                         {filtered.length} project{filtered.length !== 1 ? "s" : ""}
                     </div>

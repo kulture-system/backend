@@ -21,8 +21,9 @@ import { getBusinessTimezone } from '@/lib/scheduling/shiftService';
 import { addDays, isDateKey, toZonedParts, zonedDateKey } from '@/lib/scheduling/time';
 import { round2, shiftHours } from '@/lib/scheduling/hours';
 import {
-    buildInvoice, invoiceStatus, isOverdue, paymentProblem, shortDate, INVOICE_BASES, INVOICE_GROUPINGS, INVOICE_STATUS_LABEL,
-    formatCents, type BillableShift, type InvoiceBasis, type InvoiceDraft, type InvoiceGrouping,
+    buildInvoice, invoiceSearchFilter, invoiceStatus, invoiceStatusFilter, invoiceSummaryGroup, isOverdue, paymentProblem, shortDate,
+    INVOICE_BASES, INVOICE_GROUPINGS, INVOICE_LIST_STATUSES, INVOICE_PAGE_SIZE, INVOICE_PAGE_SIZE_MAX, INVOICE_STATUS_LABEL,
+    formatCents, type BillableShift, type InvoiceBasis, type InvoiceDraft, type InvoiceGrouping, type InvoiceListStatus,
 } from '@/lib/billing/invoice';
 
 type Obj = Record<string, unknown>;
@@ -212,13 +213,58 @@ function serialize(inv: Obj, today: string) {
     };
 }
 
-export async function listInvoices(f: { clientId?: string; contractId?: string } = {}) {
-    const query: Obj = {};
-    if (f.clientId) query.clientId = f.clientId;
-    if (f.contractId) query.contractId = f.contractId;
+export interface InvoiceListQuery {
+    clientId?: string;
+    contractId?: string;
+    /** One status, or 'overdue'. Anything else lists every status. */
+    status?: string;
+    /** Looks in the invoice ID, the client's name and who is billed. */
+    search?: string;
+    page?: number;
+    pageSize?: number;
+}
+
+/** The headline numbers over every invoice that is not void, whatever page or filter is on screen. */
+async function invoiceSummary(scope: Obj, today: string) {
+    const [row] = (await Invoice.aggregate([
+        { $match: { ...scope, voidedAt: null } },
+        { $group: invoiceSummaryGroup(today) },
+    ] as never)) as Array<Record<string, number>>;
+    return {
+        outstandingCents: row?.outstandingCents ?? 0,
+        owedCount: row?.owedCount ?? 0,
+        overdueCents: row?.overdueCents ?? 0,
+        overdueCount: row?.overdueCount ?? 0,
+        drafts: row?.drafts ?? 0,
+        paidCents: row?.paidCents ?? 0,
+        /** Every invoice in scope, void ones included. */
+        count: await Invoice.countDocuments(scope),
+    };
+}
+
+/**
+ * One page of invoices, newest first, without the per-entry items. `total`
+ * counts what the filters match; `summary` covers every invoice in scope.
+ */
+export async function listInvoices(f: InvoiceListQuery = {}) {
+    const scope: Obj = {};
+    if (f.clientId) scope.clientId = f.clientId;
+    if (f.contractId) scope.contractId = f.contractId;
     const today = zonedDateKey(new Date(), await getBusinessTimezone());
-    const rows = (await Invoice.find(query).select('-items').sort({ issueDate: -1, invoiceId: -1 }).limit(500).lean()) as unknown as Obj[];
-    return rows.map((r) => serialize(r, today));
+
+    const narrowed: Obj[] = [];
+    if ((INVOICE_LIST_STATUSES as readonly string[]).includes(f.status ?? '')) narrowed.push(invoiceStatusFilter(f.status as InvoiceListStatus, today));
+    const search = invoiceSearchFilter(f.search ?? '');
+    if (search) narrowed.push(search);
+    const query: Obj = narrowed.length > 0 ? { ...scope, $and: narrowed } : scope;
+
+    const pageSize = Math.min(INVOICE_PAGE_SIZE_MAX, Math.max(1, Math.floor(Number(f.pageSize)) || INVOICE_PAGE_SIZE));
+    const [total, summary] = await Promise.all([Invoice.countDocuments(query), invoiceSummary(scope, today)]);
+    // A page past the end (the list shrank) falls back to the last one.
+    const page = Math.min(Math.max(1, Math.floor(Number(f.page)) || 1), Math.max(1, Math.ceil(total / pageSize)));
+    const rows = (await Invoice.find(query).select('-items').sort({ issueDate: -1, invoiceId: -1 })
+        .skip((page - 1) * pageSize).limit(pageSize).lean()) as unknown as Obj[];
+    return { invoices: rows.map((r) => serialize(r, today)), total, page, pageSize, summary };
 }
 
 async function requireInvoice(invoiceId: string): Promise<InvoiceDocument> {

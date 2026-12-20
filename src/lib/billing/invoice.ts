@@ -219,6 +219,72 @@ export function isOverdue(f: InvoiceFacts, today: string): boolean {
     return (status === 'sent' || status === 'partial') && !!f.dueDate && f.dueDate < today;
 }
 
+/** What the invoice list can be narrowed to: a status, or the overdue ones. */
+export const INVOICE_LIST_STATUSES = ['draft', 'sent', 'partial', 'paid', 'void', 'overdue'] as const;
+export type InvoiceListStatus = (typeof INVOICE_LIST_STATUSES)[number];
+
+/** Rows on one page of the invoice list, and the most a caller may ask for. */
+export const INVOICE_PAGE_SIZE = 25;
+export const INVOICE_PAGE_SIZE_MAX = 100;
+
+type Filter = Record<string, unknown>;
+const PAID_SO_FAR = { $ifNull: ['$paidCents', 0] };
+/** Not paid in full: nothing to pay, or less paid than the total. */
+const NOT_PAID_IN_FULL = { $or: [{ $lte: ['$totalCents', 0] }, { $lt: [PAID_SO_FAR, '$totalCents'] }] };
+const NOTHING_PAID = { paidCents: { $not: { $gt: 0 } } };
+
+/**
+ * The database filter for one status. Status is never stored, so this is
+ * `invoiceStatus` / `isOverdue` written as a query: the two must agree.
+ */
+export function invoiceStatusFilter(status: InvoiceListStatus, today: string): Filter {
+    switch (status) {
+        case 'void': return { voidedAt: { $ne: null } };
+        case 'paid': return { voidedAt: null, totalCents: { $gt: 0 }, $expr: { $gte: [PAID_SO_FAR, '$totalCents'] } };
+        case 'partial': return { voidedAt: null, paidCents: { $gt: 0 }, $expr: NOT_PAID_IN_FULL };
+        case 'sent': return { voidedAt: null, sentAt: { $ne: null }, ...NOTHING_PAID };
+        case 'draft': return { voidedAt: null, sentAt: null, ...NOTHING_PAID };
+        // Sent or partly paid, with a due date before today.
+        case 'overdue': return {
+            voidedAt: null,
+            dueDate: { $gt: '', $lt: today },
+            $or: [{ paidCents: { $gt: 0 } }, { sentAt: { $ne: null } }],
+            $expr: NOT_PAID_IN_FULL,
+        };
+    }
+}
+
+/**
+ * The `$group` stage that adds up the headline numbers over invoices that are
+ * not void: what is owed, what is overdue, drafts, and money received.
+ */
+export function invoiceSummaryGroup(today: string): Filter {
+    const sent = { $ne: [{ $ifNull: ['$sentAt', null] }, null] };
+    const paidInFull = { $and: [{ $gt: ['$totalCents', 0] }, { $gte: [PAID_SO_FAR, '$totalCents'] }] };
+    // Sent or partly paid: money is still expected.
+    const owed = { $and: [{ $not: [paidInFull] }, { $or: [{ $gt: [PAID_SO_FAR, 0] }, sent] }] };
+    const overdue = { $and: [owed, { $gt: ['$dueDate', ''] }, { $lt: ['$dueDate', today] }] };
+    const draft = { $and: [{ $not: [paidInFull] }, { $lte: [PAID_SO_FAR, 0] }, { $not: [sent] }] };
+    const balance = { $subtract: ['$totalCents', PAID_SO_FAR] };
+    return {
+        _id: null,
+        outstandingCents: { $sum: { $cond: [owed, balance, 0] } },
+        owedCount: { $sum: { $cond: [owed, 1, 0] } },
+        overdueCents: { $sum: { $cond: [overdue, balance, 0] } },
+        overdueCount: { $sum: { $cond: [overdue, 1, 0] } },
+        drafts: { $sum: { $cond: [draft, 1, 0] } },
+        paidCents: { $sum: PAID_SO_FAR },
+    };
+}
+
+/** The database filter for a search by invoice ID, client or who is billed. Null when there is nothing to search for. */
+export function invoiceSearchFilter(search: string): Filter | null {
+    const q = search.trim().slice(0, 80);
+    if (!q) return null;
+    const rx = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    return { $or: [{ invoiceId: rx }, { 'client.name': rx }, { 'billTo.name': rx }] };
+}
+
 /** Why a payment cannot be recorded, or null. */
 export function paymentProblem(f: InvoiceFacts, amountCents: unknown): string | null {
     if (f.voidedAt) return 'A void invoice cannot take payments.';

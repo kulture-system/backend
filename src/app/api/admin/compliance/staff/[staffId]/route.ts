@@ -4,9 +4,12 @@ import dbConnect from '@/lib/mongoose';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import Staff from '@/models/Staff';
 import { buildComplianceView } from '@/lib/compliance';
+import { resolveStaffRef } from '@/lib/staffRef';
 
 /**
  * GET /api/admin/compliance/staff/[staffId]
+ * The path value is the person's sealed reference (lib/staffRef), not their
+ * staff number; a number or an altered reference is answered as not found.
  *
  * Returns the compliance posture for a single staff member: one card per active
  * compliance requirement with its status, evidence, and expiry. Reads purely
@@ -23,14 +26,14 @@ export async function GET(
     }
 
     await dbConnect();
-    const { staffId } = await params;
+    const staffId = resolveStaffRef((await params).staffId);
 
-    const staff = await Staff.findOne({ staffid: staffId })
-      .select('staffid email role positionId')
-      .lean();
-    if (!staff) {
-      console.warn('[Compliance Staff GET] Staff not found', { staffId });
-      return NextResponse.json({ error: `Staff ${staffId} not found` }, { status: 404 });
+    const staff = staffId
+      ? await Staff.findOne({ staffid: staffId }).select('staffid email role positionId').lean()
+      : null;
+    if (!staff || !staffId) {
+      console.warn('[Compliance Staff GET] Staff not found');
+      return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
     }
 
     const view = await buildComplianceView({

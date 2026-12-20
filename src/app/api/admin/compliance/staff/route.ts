@@ -4,6 +4,7 @@ import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import dbConnect from '@/lib/mongoose';
 import Staff from '@/models/Staff';
 import { computeStaffComplianceSummaries } from '@/lib/compliance';
+import { staffRef } from '@/lib/staffRef';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,14 +39,12 @@ export async function GET(request: Request) {
 
     const filter: any = {};
     if (search) {
-      const rx = new RegExp(escapeRegex(search), 'i');
-      filter.$or = [
-        { firstname: rx },
-        { lastname: rx },
-        { full_name: rx },
-        { email: rx },
-        { staffid: rx },
-      ];
+      // Every word has to match somewhere, so "first last" finds the person
+      // even when the name is only stored as two separate fields.
+      filter.$and = search.split(/\s+/).slice(0, 6).map((word) => {
+        const rx = new RegExp(escapeRegex(word), 'i');
+        return { $or: [{ firstname: rx }, { lastname: rx }, { full_name: rx }, { email: rx }, { staffid: rx }] };
+      });
     }
 
     // Sort "issues first" at the DB level using the denormalized, indexed
@@ -73,6 +72,8 @@ export async function GET(request: Request) {
       const view = summaries.get(String(s.staffid));
       return {
         staffId: String(s.staffid),
+        // What the detail and action endpoints are addressed by (see lib/staffRef).
+        ref: staffRef(s.staffid),
         name: s.full_name || `${s.firstname || ''} ${s.lastname || ''}`.trim() || String(s.staffid),
         email: s.email || '',
         role: s.role || '',

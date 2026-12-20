@@ -16,6 +16,7 @@ import ShiftSeries from '@/models/ShiftSeries';
 import { nextEntityId } from '@/lib/entityIds';
 import { RecordError } from '@/lib/clientService';
 import { TASK_STATUSES, isTaskOpen, readTask, type TaskStatus } from '@/lib/scheduling/taskRules';
+import { textItemsFor, withKinds, wordings } from '@/lib/scheduling/checklist';
 
 type Obj = Record<string, unknown>;
 
@@ -49,7 +50,12 @@ async function taskFields(input: Obj, creating: boolean): Promise<Obj> {
     if (out.clientId) out.contractId = null;
     if (input.checklist !== undefined) {
         if (!Array.isArray(input.checklist)) throw bad('checklist must be a list of goals.');
-        out.checklist = input.checklist.map((c) => String(c).trim()).filter(Boolean);
+        out.checklist = wordings(input.checklist);
+    }
+    if (input.textItems !== undefined) {
+        if (!Array.isArray(input.textItems)) throw bad('textItems must be a list of checklist items.');
+        // Kept as given when the checklist itself is not in this request; readers drop names no longer on it.
+        out.textItems = out.checklist ? textItemsFor(out.checklist as string[], input.textItems) : Array.from(new Set(wordings(input.textItems)));
     }
     if (input.description !== undefined) out.description = String(input.description ?? '').trim();
     if (input.instructions !== undefined) out.instructions = String(input.instructions ?? '').trim();
@@ -60,6 +66,7 @@ async function taskFields(input: Obj, creating: boolean): Promise<Obj> {
     if (input.billRateCents !== undefined) out.billRateCents = cents(input.billRateCents, 'billRateCents');
     if (input.payRateCents !== undefined) out.payRateCents = cents(input.payRateCents, 'payRateCents');
     if (input.billable !== undefined) out.billable = input.billable !== false;
+    if (input.overtimeAllowed !== undefined) out.overtimeAllowed = input.overtimeAllowed === true;
     return out;
 }
 
@@ -86,7 +93,7 @@ export async function listTasks(filter: { clientId?: string; active?: boolean } 
     // `active`: can it be picked for new shifts (everything but complete).
     return tasks
         .map(readTask)
-        .map((t) => ({ ...t, active: isTaskOpen(t.status), shiftCount: byTask.get(String(t.taskId)) ?? 0 }))
+        .map((t) => ({ ...t, textItems: textItemsFor(wordings(t.checklist), t.textItems), overtimeAllowed: t.overtimeAllowed === true, active: isTaskOpen(t.status), shiftCount: byTask.get(String(t.taskId)) ?? 0 }))
         .filter((t) => filter.active === undefined || t.active === filter.active)
         .sort((a, b) => Number(b.active) - Number(a.active));
 }
@@ -130,8 +137,9 @@ export async function updateTask(taskId: string, input: Obj, by: string) {
 export async function propagateTask(taskId: string, by: string): Promise<number> {
     const stored = (await CareTask.findOne({ taskId }).lean()) as unknown as Obj | null;
     if (!stored) return 0;
-    const task = readTask(stored) as Obj & { instructions: string; checklist?: string[]; billRateCents?: number | null; payRateCents?: number | null; billable?: boolean };
+    const task = readTask(stored) as Obj & { instructions: string; checklist?: string[]; textItems?: string[]; billRateCents?: number | null; payRateCents?: number | null; billable?: boolean };
     const checklist = task.checklist ?? [];
+    const textItems = textItemsFor(checklist, task.textItems);
     const shared = {
         notes: task.instructions,
         billRateCents: task.billRateCents ?? null,
@@ -140,8 +148,12 @@ export async function propagateTask(taskId: string, by: string): Promise<number>
     };
     const pending = { taskId, clockedInAt: null, invoiceId: null, cancelledAt: null, shiftStart: { $gte: new Date() } };
     const updated = await Shift.updateMany(pending, {
-        $set: { ...shared, checklist: checklist.map((description, i) => ({ id: `c${i + 1}`, description, done: false })), updatedBy: by },
+        $set: {
+            ...shared,
+            checklist: withKinds(checklist, textItems).map((c, i) => ({ id: `c${i + 1}`, description: c.description, kind: c.kind, done: false, answer: '' })),
+            updatedBy: by,
+        },
     });
-    await ShiftSeries.updateMany({ taskId }, { $set: { ...shared, checklist, updatedBy: by } });
+    await ShiftSeries.updateMany({ taskId }, { $set: { ...shared, checklist, textItems, updatedBy: by } });
     return updated.modifiedCount;
 }

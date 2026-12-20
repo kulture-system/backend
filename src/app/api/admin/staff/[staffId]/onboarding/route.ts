@@ -6,6 +6,7 @@ import Staff from '@/models/Staff';
 import JobApplication from '@/models/JobApplication';
 import OnboardingResponse from '@/models/OnboardingResponse';
 import { rollUpOnboarding } from '@/lib/onboardingProgress';
+import { resolveStaffRef } from '@/lib/staffRef';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
         await dbConnect();
-        const { staffId } = await params;
+        // The path carries the person's sealed reference (lib/staffRef), not their staff number.
+        const staffId = resolveStaffRef((await params).staffId);
+        if (!staffId) return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
         idStr = staffId;
 
         const staff = await Staff.findOne({ staffid: staffId }).select('email').lean();
@@ -79,6 +82,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         });
     } catch (error: any) {
         console.error(`GET /api/admin/staff/${idStr || 'unknown'}/onboarding error:`, error);
-        return NextResponse.json({ error: 'Internal Server Error', details: error.message }, { status: 500 });
+        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
 }

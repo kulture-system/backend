@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { SHIFT_SOURCES, type ShiftSource } from '@/lib/scheduling/shiftSource';
 
 export interface StaffDocument extends mongoose.Document {
     staffid: string;
@@ -25,6 +26,12 @@ export interface StaffDocument extends mongoose.Document {
     // them intact. Used for position-targeted compliance requirements.
     positionId?: string | null;
     positionTitle?: string | null;
+    // Where this caregiver's phone gets its shifts from during the move off
+    // Perfex: 'perfex' (default when unset), 'app' or 'both'. Perfex does not
+    // send it, so the CRM sync leaves it alone. See lib/scheduling/shiftSource.
+    shiftSource?: ShiftSource;
+    shiftSourceChangedAt?: Date | null;
+    shiftSourceChangedBy?: string | null;
     // Denormalized compliance sort key, refreshed on compliance changes. Lets the
     // staff list sort "issues first" at the DB level instead of computing per request.
     complianceSeverity?: number; // 3 attention, 2 in-progress, 1 compliant, 0 none/unknown
@@ -105,6 +112,12 @@ const StaffSchema = new mongoose.Schema<StaffDocument>(
             type: String,
             default: null,
         },
+        shiftSource: {
+            type: String,
+            enum: SHIFT_SOURCES,
+        },
+        shiftSourceChangedAt: { type: Date },
+        shiftSourceChangedBy: { type: String },
         positionTitle: {
             type: String,
             default: null,

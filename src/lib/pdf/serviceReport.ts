@@ -40,7 +40,10 @@ export function toServiceReportPdfData(sr: any, task: any): ServiceReportPdfData
       ? sr.questionnaire.map((q: any) => ({ question: String(q?.question ?? ""), answer: String(q?.answer ?? "—") }))
       : [],
     checklist: Array.isArray(sr?.checklist_items)
-      ? sr.checklist_items.map((it: any) => ({ label: String(it?.description ?? ""), done: isDone(it?.finished) }))
+      ? sr.checklist_items.map((it: any) => (it?.type === "text"
+          // An item answered in writing prints with its answer.
+          ? { label: `${String(it?.description ?? "")}: ${String(it?.answer ?? "").trim() || "no answer"}`, done: String(it?.answer ?? "").trim() !== "" }
+          : { label: String(it?.description ?? ""), done: isDone(it?.finished) }))
       : [],
     notes: sr?.note ?? "",
     staffSignatureUrl: sr?.staff_signature?.url ?? null,

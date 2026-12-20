@@ -9,6 +9,7 @@ import OnboardingResponse from '@/models/OnboardingResponse';
 import OnboardingInvite from '@/models/OnboardingInvite';
 import { rollUpOnboarding } from '@/lib/onboardingProgress';
 import { getComplianceRequirements } from '@/lib/compliance';
+import { resolveStaffRef } from '@/lib/staffRef';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,10 +39,13 @@ export async function GET(request: Request) {
         const { searchParams } = new URL(request.url);
         const onboardingStatus = searchParams.get('onboardingStatus') || '';
         const q = (searchParams.get('q') || '').trim();
-        const staffId = (searchParams.get('staffId') || '').trim();
+        // ?staff=<reference> narrows the list to one person (see lib/staffRef).
+        const staffParam = (searchParams.get('staff') || '').trim();
+        const staffId = staffParam ? resolveStaffRef(staffParam) : '';
+        if (staffParam && !staffId) return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
         const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
 
-        // ?staffId= returns just that one staff member's onboarding (used by the
+        // ?staff= returns just that one staff member's onboarding (used by the
         // staff compliance detail to show onboarding progress in place).
         const staff = await Staff.find(staffId ? { staffid: staffId } : {})
             .select('staffid email firstname lastname full_name')

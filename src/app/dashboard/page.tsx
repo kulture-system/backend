@@ -1,7 +1,7 @@
 "use client";
 
 import { useSession, signOut } from "next-auth/react";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
   LogOut, Users, UsersRound, Building2, ClipboardList, Briefcase, Settings,
@@ -11,6 +11,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/crm/PageHeader";
+import { RECORD_KINDS, RECORD_TAB, recordHref, type Linkable, type OpenRecord } from "@/lib/dashboardNav";
 
 import { ScheduleTab } from "../tabs/ScheduleTab";
 import { ClientsTab } from "../tabs/ClientsTab";
@@ -136,7 +137,7 @@ function SidebarNav({ activeTab, onSelect, userName, userEmail, me }: {
       <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
         {groups.map((group) => (
           <div key={group.label}>
-            <p className="mb-2 px-3 text-xs font-semibold text-[var(--crm-nav-muted)]">{group.label}</p>
+            <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--crm-nav-muted)]">{group.label}</p>
             <ul className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon;
@@ -150,7 +151,7 @@ function SidebarNav({ activeTab, onSelect, userName, userEmail, me }: {
                       className={cn(
                         "crm-focus flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-semibold transition-colors",
                         active
-                          ? "bg-[var(--crm-nav-active)] text-[var(--crm-nav-active-text)]"
+                          ? "bg-[var(--crm-nav-active)] text-[var(--crm-nav-active-text)] shadow-[0_6px_16px_rgba(4,12,30,0.35)]"
                           : "text-[var(--crm-nav-text)] hover:bg-[var(--crm-nav-hover)] hover:text-white",
                       )}
                     >
@@ -166,7 +167,7 @@ function SidebarNav({ activeTab, onSelect, userName, userEmail, me }: {
       </nav>
 
       <div className="flex shrink-0 items-center gap-3 border-t border-[var(--crm-nav-border)] px-4 py-4">
-        <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f3dcb4] text-sm font-bold text-[#3a2a12]">
+        <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-bold text-white ring-1 ring-white/20">
           {initials(userName, userEmail)}
         </span>
         <div className="min-w-0 flex-1 leading-tight">
@@ -230,8 +231,27 @@ export default function Dashboard() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("tab") === activeTab) return;
     params.set("tab", activeTab);
+    // A record named in the address (?client=…) belongs to the tab that shows it.
+    for (const kind of RECORD_KINDS) if (RECORD_TAB[kind] !== activeTab) params.delete(kind);
     window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
   }, [activeTab]);
+
+  // Back and Forward move between the places a record link was followed from and to.
+  useEffect(() => {
+    const onPop = () => {
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      setActiveTab(tab && ALL_ITEMS.some((i) => i.id === tab) ? (tab as TabOption) : "overview");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  /** Follow a link to a record: a new entry in the browser's history, so Back returns here. */
+  const openRecord = useCallback<OpenRecord>((target) => {
+    window.history.pushState(null, "", recordHref(target));
+    // The tab that shows it may already be open: tell it the address changed.
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, []);
 
   // Automatic redirect to login if unauthenticated
   useEffect(() => {
@@ -261,19 +281,34 @@ export default function Dashboard() {
   // server refuses anything the role does not allow, so waiting only cost time.
   const shownTab = active.id;
   const group = NAV_GROUPS.find((g) => g.items.includes(active)) ?? NAV_GROUPS[0];
-  const select = (tab: TabOption) => { setActiveTab(tab); setMobileMenuOpen(false); };
+  const select = (tab: TabOption) => {
+    setMobileMenuOpen(false);
+    // Leaving a record's details (even for its own tab's list) is a step Back can undo.
+    if (RECORD_KINDS.some((kind) => new URLSearchParams(window.location.search).has(kind))) {
+      window.history.pushState(null, "", `/dashboard?tab=${tab}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      return;
+    }
+    setActiveTab(tab);
+  };
   const nav = <SidebarNav activeTab={active.id} onSelect={select} userName={session?.user?.name} userEmail={session?.user?.email} me={me} />;
+  // Which records this role may open, so a tab never links to one it would be refused.
+  const linkable: Linkable = {
+    client: can(me?.permissions, "clients", "view"),
+    contract: can(me?.permissions, "clients", "view"),
+    task: can(me?.permissions, "tasks", "view"),
+  };
 
   return (
     <div className="crm flex h-screen overflow-hidden font-sans">
       {/* Navigation rail */}
-      <aside className="hidden w-64 shrink-0 flex-col bg-[var(--crm-nav-bg)] md:flex">{nav}</aside>
+      <aside className="crm-rail hidden w-64 shrink-0 flex-col md:flex">{nav}</aside>
 
       {/* Mobile drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <div className="absolute inset-0 bg-[rgba(38,34,32,0.55)]" onClick={() => setMobileMenuOpen(false)} aria-hidden="true" />
-          <aside className="relative flex h-full w-72 max-w-[85vw] flex-col bg-[var(--crm-nav-bg)] shadow-[var(--crm-shadow-lg)]">{nav}</aside>
+          <div className="absolute inset-0 bg-[var(--crm-scrim)]" onClick={() => setMobileMenuOpen(false)} aria-hidden="true" />
+          <aside className="crm-rail relative flex h-full w-72 max-w-[85vw] flex-col shadow-[var(--crm-shadow-lg)]">{nav}</aside>
         </div>
       )}
 
@@ -306,16 +341,16 @@ export default function Dashboard() {
           </button>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <main className="crm-canvas min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
           <div className="mx-auto w-full max-w-[1480px] space-y-6 p-4 md:p-8">
             <PageHeader eyebrow={group.label} title={active.label} description={active.description} />
             {shownTab === "overview" && <OverviewTab />}
-            {shownTab === "schedule" && <ScheduleTab />}
+            {shownTab === "schedule" && <ScheduleTab onOpen={openRecord} linkable={linkable} />}
             {shownTab === "time-entries" && <TimeEntriesTab />}
             {shownTab === "invoices" && <InvoicesTab />}
             {shownTab === "payroll" && <PayrollTab />}
-            {shownTab === "care-tasks" && <CareTasksTab />}
-            {shownTab === "clients" && <ClientsTab />}
+            {shownTab === "care-tasks" && <CareTasksTab onOpen={openRecord} linkable={linkable} />}
+            {shownTab === "clients" && <ClientsTab onOpen={openRecord} linkable={linkable} />}
             {shownTab === "staff" && <StaffTab />}
             {shownTab === "customers" && <CustomersTab />}
             {shownTab === "contacts" && <ContactsTab />}

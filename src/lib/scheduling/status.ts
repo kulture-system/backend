@@ -27,6 +27,23 @@ export const SHIFT_STATUS_LABEL: Record<ShiftStatus, string> = {
 /** Minutes after the scheduled time before a punch counts as late. */
 export const LATE_GRACE_MINUTES = 5;
 
+/** Minutes before the scheduled start from which a clock-in is accepted. */
+export const EARLY_CLOCK_IN_MINUTES = 5;
+
+/** The first moment a caregiver may clock in to a shift that starts at `shiftStart`. */
+export function clockInOpensAt(shiftStart: Date, earlyMinutes: number = EARLY_CLOCK_IN_MINUTES): Date {
+    return new Date(shiftStart.getTime() - earlyMinutes * 60_000);
+}
+
+/** True while `now` is before the moment clock-in opens. A shift with no start time is never too early. */
+export function isTooEarlyToClockIn(
+    shiftStart: Date | null | undefined,
+    now: Date = new Date(),
+    earlyMinutes: number = EARLY_CLOCK_IN_MINUTES,
+): boolean {
+    return !!shiftStart && now.getTime() < clockInOpensAt(shiftStart, earlyMinutes).getTime();
+}
+
 export interface StatusFacts {
     shiftStart?: Date | null;
     shiftEnd?: Date | null;

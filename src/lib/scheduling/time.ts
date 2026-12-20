@@ -117,6 +117,35 @@ export function weekStartOf(dateKey: string, weekStartsOn = 0): string {
     return addDays(dateKey, -((weekdayOf(dateKey) - weekStartsOn + 7) % 7));
 }
 
+/** 'YYYY-MM' for the month a 'YYYY-MM-DD' key falls in. */
+export function monthOf(dateKey: string): string {
+    return dateKey.slice(0, 7);
+}
+
+/** Add whole months to a 'YYYY-MM' key. */
+export function addMonths(monthKey: string, months: number): string {
+    const [y, m] = monthKey.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1 + months, 1));
+    return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}`;
+}
+
+/** First and last day of a 'YYYY-MM' month. */
+export function monthRange(monthKey: string): { first: string; last: string } {
+    const first = `${monthKey}-01`;
+    return { first, last: addDays(`${addMonths(monthKey, 1)}-01`, -1) };
+}
+
+/**
+ * The days a month calendar shows: whole weeks, from the week holding the 1st
+ * to the week holding the last day (28, 35 or 42 days).
+ */
+export function monthGridDays(monthKey: string, weekStartsOn = 0): string[] {
+    const { first, last } = monthRange(monthKey);
+    const start = weekStartOf(first, weekStartsOn);
+    const end = addDays(weekStartOf(last, weekStartsOn), 6);
+    return Array.from({ length: daysBetween(start, end) + 1 }, (_, i) => addDays(start, i));
+}
+
 /** The instant a wall-clock time on a calendar day occurs in `tz`. */
 export function atLocalTime(dateKey: string, minutesFromMidnight: number, tz: string = DEFAULT_TIMEZONE): Date {
     const [y, m, d] = dateKey.split('-').map(Number);

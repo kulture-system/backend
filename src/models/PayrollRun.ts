@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 import type { PayItem, PayRow, PayrollDraft } from '@/lib/billing/payroll';
 
 /**
@@ -60,5 +61,4 @@ const PayrollRunSchema = new mongoose.Schema<PayrollRunDocument>(
     { timestamps: true },
 );
 
-export default (mongoose.models.PayrollRun as mongoose.Model<PayrollRunDocument>)
-    || mongoose.model<PayrollRunDocument>('PayrollRun', PayrollRunSchema);
+export default defineModel<PayrollRunDocument>('PayrollRun', PayrollRunSchema);

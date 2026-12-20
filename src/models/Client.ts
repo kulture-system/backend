@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 import { PerfexRefSchema, type PerfexRef } from '@/models/Contract';
 
 /**
@@ -69,5 +70,4 @@ const ClientSchema = new mongoose.Schema<ClientDocument>(
 
 ClientSchema.index({ 'perfexRef.id': 1 }, { unique: true, sparse: true });
 
-export default (mongoose.models.Client as mongoose.Model<ClientDocument>)
-    || mongoose.model<ClientDocument>('Client', ClientSchema);
+export default defineModel<ClientDocument>('Client', ClientSchema);

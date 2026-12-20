@@ -45,7 +45,6 @@ export function SettingsTab() {
     const [notifyNewApplication, setNotifyNewApplication] = useState(true);
     const [notifyApplicantReceived, setNotifyApplicantReceived] = useState(true);
     const [isSavingNotifications, setIsSavingNotifications] = useState(false);
-    const [overtimeAllowed, setOvertimeAllowed] = useState(false);
     const [overtimeMultiplier, setOvertimeMultiplier] = useState("1.5");
     const [overtimeState, setOvertimeState] = useState<{ saving: boolean; message: string | null; failed: boolean }>({ saving: false, message: null, failed: false });
     const { data: session } = useSession();
@@ -78,7 +77,6 @@ export function SettingsTab() {
                     setNotifyReviewerNotes(settingsData.settings['app_notify_reviewer_notes'] !== 'false');
                     setNotifyNewApplication(settingsData.settings['app_notify_new_application'] !== 'false');
                     setNotifyApplicantReceived(settingsData.settings['app_notify_applicant_received'] !== 'false');
-                    setOvertimeAllowed(settingsData.settings['overtime_allowed'] === 'true');
                     if (settingsData.settings['overtime_multiplier']) setOvertimeMultiplier(settingsData.settings['overtime_multiplier']);
                     const owner = parseOwner(settingsData.settings['data_owner']);
                     setSavedOwner(owner);
@@ -94,12 +92,12 @@ export function SettingsTab() {
             const res = await fetch('/api/settings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ overtime_allowed: String(overtimeAllowed), overtime_multiplier: overtimeMultiplier }),
+                body: JSON.stringify({ overtime_multiplier: overtimeMultiplier }),
             });
             const data = await res.json().catch(() => ({}));
-            setOvertimeState({ saving: false, failed: !res.ok, message: res.ok ? 'Overtime settings saved.' : data.error || 'Could not save the overtime settings.' });
+            setOvertimeState({ saving: false, failed: !res.ok, message: res.ok ? 'Overtime pay rate saved.' : data.error || 'Could not save the overtime pay rate.' });
         } catch {
-            setOvertimeState({ saving: false, failed: true, message: 'Could not save the overtime settings.' });
+            setOvertimeState({ saving: false, failed: true, message: 'Could not save the overtime pay rate.' });
         }
     };
 
@@ -408,26 +406,18 @@ export function SettingsTab() {
                 {/* Overtime Card */}
                 <div className="crm-card space-y-4 p-5 md:col-span-2">
                     <h3 className="text-sm font-bold text-text-primary">Overtime</h3>
-                    <p className="text-sm text-text-secondary">Overtime is any time past 40 hours in a Sunday–Saturday week.</p>
-                    <label className="flex items-start gap-3">
-                        <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--crm-primary-hover)]" checked={overtimeAllowed} onChange={(e) => setOvertimeAllowed(e.target.checked)} />
-                        <span>
-                            <span className="block text-sm font-semibold text-text-primary">Allow overtime</span>
-                            <span className="block text-sm text-text-muted">
-                                {overtimeAllowed
-                                    ? "A shift that puts a caregiver over 40 hours can be scheduled after a warning."
-                                    : "A shift that puts a caregiver over 40 hours cannot be scheduled."}
-                            </span>
-                        </span>
-                    </label>
+                    <p className="text-sm text-text-secondary">
+                        Overtime is any time past 40 hours in a Sunday–Saturday week. Whether a caregiver may be scheduled into it is decided where the work is set up:
+                        tick <strong className="font-semibold text-text-primary">Allow overtime</strong> on a task (for every shift attached to it) or on a single shift. Anything else that would pass 40 hours is refused.
+                    </p>
                     <div className="max-w-xs">
                         <label htmlFor="overtime-multiplier" className="crm-label">Overtime pay rate <span className="font-normal text-text-muted">(× hourly rate)</span></label>
                         <input id="overtime-multiplier" type="number" min="1" max="3" step="0.05" inputMode="decimal" className="crm-input" value={overtimeMultiplier} onChange={(e) => setOvertimeMultiplier(e.target.value)} />
-                        <p className="crm-hint">Used by Payroll for any hours past 40 that were worked, whether or not overtime is allowed.</p>
+                        <p className="crm-hint">Used by Payroll for any hours past 40 that were worked, whether or not the shift allowed overtime.</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                         <button type="button" className="crm-btn crm-btn-primary" onClick={saveOvertime} disabled={overtimeState.saving}>
-                            {overtimeState.saving && <Loader2 className="h-4 w-4 animate-spin" />} Save overtime settings
+                            {overtimeState.saving && <Loader2 className="h-4 w-4 animate-spin" />} Save overtime pay rate
                         </button>
                         {overtimeState.message && <p role={overtimeState.failed ? "alert" : "status"} className={cn("text-sm", overtimeState.failed ? "text-[var(--crm-red)]" : "text-[var(--crm-green)]")}>{overtimeState.message}</p>}
                     </div>

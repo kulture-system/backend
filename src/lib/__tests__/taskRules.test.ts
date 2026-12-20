@@ -10,11 +10,18 @@ const task: TaskValues = {
 test('attaching writes the task goals, notes and rates over the request', () => {
     const out = applyTaskToInput({ date: '2026-12-21', notes: 'mine', billRateCents: 1, checklist: ['x'] }, task, true);
     assert.deepEqual(out.checklist, ['Meds', 'Breakfast']);
+    assert.deepEqual(out.textItems, []);
     assert.equal(out.notes, 'Use the side door');
     assert.equal(out.billRateCents, 4300);
     assert.equal(out.payRateCents, 2200);
     assert.equal(out.billable, true);
     assert.equal(out.date, '2026-12-21');
+});
+
+test('attaching brings which items are answered in writing, and a request cannot set them', () => {
+    const withText: TaskValues = { ...task, checklist: ['Meds', 'Blood pressure'], textItems: ['Blood pressure'] };
+    assert.deepEqual(applyTaskToInput({ textItems: ['Meds'] }, withText, true).textItems, ['Blood pressure']);
+    assert.equal('textItems' in applyTaskToInput({ textItems: ['Meds'] }, withText, false), false);
 });
 
 test('attaching labels the shift with the task title unless one was typed', () => {

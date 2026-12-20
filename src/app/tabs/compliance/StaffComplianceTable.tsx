@@ -37,18 +37,19 @@ import { sanitizeMetadataValue, metadataValueError, metadataInputProps } from "@
 
 interface StaffRow {
   staffId: string;
+  /** What the detail and action endpoints are addressed by, in place of the staff number. */
+  ref: string;
   name: string;
   email: string;
   role: string;
   summary: ComplianceSummary;
 }
 
-export function StaffComplianceTable({ initialStaffId }: { initialStaffId?: string }) {
-  // A deep-link (?staff=<id>) pre-filters the table to that staff instead of
-  // force-opening a blocking modal. The row shows their real name; the admin
-  // clicks in when they want the detail.
-  const [search, setSearch] = useState(initialStaffId || "");
-  const [debouncedSearch, setDebouncedSearch] = useState(initialStaffId || "");
+export function StaffComplianceTable({ initialSearch }: { initialSearch?: string }) {
+  // A deep link (?staff=<name>) pre-filters the table to that person instead of
+  // force-opening a blocking modal; the admin clicks in when they want the detail.
+  const [search, setSearch] = useState(initialSearch || "");
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch || "");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<StaffRow | null>(null);
 
@@ -215,7 +216,7 @@ function StaffComplianceDetail({ row, onClose }: { row: StaffRow; onClose: () =>
     (async () => {
       setObLoading(true);
       try {
-        const res = await fetch(`/api/admin/onboarding/staff?staffId=${encodeURIComponent(row.staffId)}`);
+        const res = await fetch(`/api/admin/onboarding/staff?staff=${encodeURIComponent(row.ref)}`);
         const data = await res.json();
         const r = Array.isArray(data?.data) ? data.data[0] : null;
         if (cancelled) return;
@@ -232,11 +233,11 @@ function StaffComplianceDetail({ row, onClose }: { row: StaffRow; onClose: () =>
       }
     })();
     return () => { cancelled = true; };
-  }, [row.staffId]);
+  }, [row.ref]);
 
   // Cards for this staff member — cached per staffId; a write invalidates this
   // exact entry so it refetches, while other staff stay cached.
-  const { data: detail, isLoading: loading, error: detailError } = useGetStaffComplianceQuery(row.staffId);
+  const { data: detail, isLoading: loading, error: detailError } = useGetStaffComplianceQuery(row.ref);
   const cards: ComplianceCard[] = useMemo(() => (Array.isArray(detail?.cards) ? detail.cards : []), [detail]);
   const summary: ComplianceSummary | null = detail?.summary ?? null;
   const error = localError || (detailError ? "Failed to load." : "");
@@ -265,7 +266,7 @@ function StaffComplianceDetail({ row, onClose }: { row: StaffRow; onClose: () =>
     try {
       // Mutation invalidates this staff's detail + the list + overview, so the
       // cards refetch automatically — no manual reload.
-      await runAction({ staffId: row.staffId, requirementKey: key, body: { action, ...extra } }).unwrap();
+      await runAction({ staffRef: row.ref, requirementKey: key, body: { action, ...extra } }).unwrap();
     } catch (err: any) {
       setError(err?.data?.error || err?.message || "Action failed.");
     } finally {

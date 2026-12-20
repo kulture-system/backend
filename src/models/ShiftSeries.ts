@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 
 /**
  * ShiftSeries — a recurring shift pattern ("Mon/Wed/Fri 10:00–17:30 for this
@@ -21,10 +22,14 @@ export interface ShiftSeriesDocument extends mongoose.Document {
     caregiverIds: string[];
     followerIds: string[];
     checklist: string[];
+    /** The checklist wordings answered in writing instead of ticked (see scheduling/checklist). */
+    textItems: string[];
     notes?: string;
     billRateCents?: number | null;
     payRateCents?: number | null;
     billable: boolean;
+    /** The shifts of this pattern may take a caregiver past 40 scheduled hours in a week. Off unless switched on. */
+    overtimeAllowed: boolean;
     active: boolean;
     /** Shifts exist for every matching day up to and including this date. */
     generatedThrough?: string | null;
@@ -47,10 +52,12 @@ const ShiftSeriesSchema = new mongoose.Schema<ShiftSeriesDocument>(
         caregiverIds: { type: [String], default: [] },
         followerIds: { type: [String], default: [] },
         checklist: { type: [String], default: [] },
+        textItems: { type: [String], default: [] },
         notes: { type: String },
         billRateCents: { type: Number, default: null },
         payRateCents: { type: Number, default: null },
         billable: { type: Boolean, default: true },
+        overtimeAllowed: { type: Boolean, default: false },
         active: { type: Boolean, default: true },
         generatedThrough: { type: String, default: null },
         createdBy: { type: String },
@@ -59,5 +66,4 @@ const ShiftSeriesSchema = new mongoose.Schema<ShiftSeriesDocument>(
     { timestamps: true },
 );
 
-export default (mongoose.models.ShiftSeries as mongoose.Model<ShiftSeriesDocument>)
-    || mongoose.model<ShiftSeriesDocument>('ShiftSeries', ShiftSeriesSchema);
+export default defineModel<ShiftSeriesDocument>('ShiftSeries', ShiftSeriesSchema);

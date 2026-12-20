@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    buildInvoice, formatCents, invoiceNote, invoiceStatus, isOverdue, paymentProblem, shiftExclusion,
+    buildInvoice, formatCents, invoiceNote, invoiceSearchFilter, invoiceStatus, invoiceStatusFilter, isOverdue, paymentProblem, shiftExclusion,
+    INVOICE_LIST_STATUSES,
     type BillableEntry, type BillableShift, type InvoiceOptions,
 } from '../billing/invoice.ts';
 
@@ -116,4 +117,25 @@ test('only the caregiver\'s own shift notes reach an invoice, never clinical ans
     assert.equal(invoiceNote(undefined), '');
     const d = buildInvoice([shift('SH-1', '2026-12-14', [entry('TE-1', '7', 4, { note: saved })])], opts({ grouping: 'entry', includeNotes: true }));
     assert.equal(d.lines[0].detail, '9:00 AM – 1:00 PM\nBath and breakfast done');
+});
+
+test('the invoice list search is escaped and looks in the ID, the client and who is billed', () => {
+    assert.equal(invoiceSearchFilter(''), null);
+    assert.equal(invoiceSearchFilter('   '), null);
+    const f = invoiceSearchFilter('  Rose (Hill).* ') as { $or: Array<Record<string, { $regex: string; $options: string }>> };
+    assert.deepEqual(f.$or.map((x) => Object.keys(x)[0]), ['invoiceId', 'client.name', 'billTo.name']);
+    assert.equal(f.$or[0].invoiceId.$regex, 'Rose \\(Hill\\)\\.\\*');
+    assert.equal(f.$or[0].invoiceId.$options, 'i');
+    // the escaped pattern matches the typed text literally, nothing else
+    assert.equal(new RegExp(f.$or[0].invoiceId.$regex, 'i').test('rose (hill).* home'), true);
+    assert.equal(new RegExp(f.$or[0].invoiceId.$regex, 'i').test('rose hill home'), false);
+});
+
+test('every list status has a database filter, and none of them lists void invoices but void', () => {
+    for (const status of INVOICE_LIST_STATUSES) {
+        const f = invoiceStatusFilter(status, '2026-12-20');
+        if (status === 'void') assert.deepEqual(f, { voidedAt: { $ne: null } });
+        else assert.equal(f.voidedAt, null);
+    }
+    assert.deepEqual((invoiceStatusFilter('overdue', '2026-12-20') as { dueDate: unknown }).dueDate, { $gt: '', $lt: '2026-12-20' });
 });

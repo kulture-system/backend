@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ban, CircleAlert, CircleDollarSign, Download, FileText, Loader2, Mail, Plus, Search, Send, Trash2, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
+import { Pagination } from "@/components/crm/Pagination";
 import { Select } from "@/components/crm/Select";
 import { Stat } from "@/components/crm/Stat";
 import { formatCents, shortDate, type InvoiceBasis, type InvoiceGrouping, type InvoiceLine, type InvoiceStatus } from "@/lib/billing/invoice";
@@ -90,9 +91,21 @@ function LinesTable({ lines, totalHours, totalCents }: { lines: InvoiceLine[]; t
     );
 }
 
+/** The headline numbers, over every invoice rather than the page on screen. */
+interface Summary { outstandingCents: number; owedCount: number; overdueCents: number; overdueCount: number; drafts: number; paidCents: number; count: number }
+const NO_SUMMARY: Summary = { outstandingCents: 0, owedCount: 0, overdueCents: 0, overdueCount: 0, drafts: 0, paidCents: 0, count: 0 };
+
 export function InvoicesTab() {
     const today = useMemo(() => zonedDateKey(new Date()), []);
+    // One page of invoices: the server searches, filters and pages.
     const [invoices, setInvoices] = useState<Invoice[]>([]);
+    const [list, setList] = useState({ total: 0, page: 1, pageSize: 25 });
+    const [summary, setSummary] = useState<Summary>(NO_SUMMARY);
+    const [page, setPage] = useState(1);
+    /** The search as sent to the server: what was typed, once typing pauses. */
+    const [query, setQuery] = useState("");
+    const [fetching, setFetching] = useState(false);
+    const latest = useRef(0);
     const [clients, setClients] = useState<ClientRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -114,39 +127,53 @@ export function InvoicesTab() {
     const [actionError, setActionError] = useState<string | null>(null);
 
     const load = useCallback(async () => {
+        // Only the newest request may fill the list: an older, slower one is dropped.
+        const mine = ++latest.current;
         setError(null);
+        setFetching(true);
         try {
-            const [i, c] = await Promise.all([
-                fetch("/api/admin/invoices", { cache: "no-store" }).then((r) => r.json()),
-                fetch("/api/admin/clients", { cache: "no-store" }).then((r) => r.json()),
-            ]);
-            if (i.error || c.error) throw new Error(i.error || c.error);
-            setInvoices(i.invoices || []);
-            setClients(c.clients || []);
+            const params = new URLSearchParams({ page: String(page) });
+            if (query) params.set("q", query);
+            if (statusFilter) params.set("status", statusFilter);
+            const res = await fetch(`/api/admin/invoices?${params}`, { cache: "no-store" });
+            const data = await res.json();
+            if (mine !== latest.current) return;
+            if (!res.ok || data.error) throw new Error(data.error || "Could not load invoices.");
+            setInvoices(data.invoices || []);
+            setList({ total: data.total ?? 0, page: data.page ?? 1, pageSize: data.pageSize ?? 25 });
+            setSummary(data.summary ?? NO_SUMMARY);
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not load invoices.");
+            if (mine === latest.current) setError(err instanceof Error ? err.message : "Could not load invoices.");
         } finally {
-            setLoading(false);
+            if (mine === latest.current) { setLoading(false); setFetching(false); }
         }
-    }, []);
+    }, [page, query, statusFilter]);
     useEffect(() => { load(); }, [load]);
 
-    const clientOptions = useMemo(() => clients.map((c) => ({ value: c.clientId, label: c.name, hint: c.clientId })), [clients]);
-    const q = search.trim().toLowerCase();
-    const shown = invoices.filter((v) =>
-        (!statusFilter || (statusFilter === "overdue" ? v.overdue : v.status === statusFilter))
-        && (!q || `${v.invoiceId} ${v.client.name} ${v.billTo.name}`.toLowerCase().includes(q)));
+    // The clients a new invoice can be made for.
+    useEffect(() => {
+        fetch("/api/admin/clients", { cache: "no-store" })
+            .then((r) => r.json())
+            .then((c) => { if (c.error) throw new Error(c.error); setClients(c.clients || []); })
+            .catch((err) => setError(err instanceof Error ? err.message : "Could not load clients."));
+    }, []);
 
-    const stats = useMemo(() => {
-        const live = invoices.filter((v) => v.status !== "void");
-        const owed = live.filter((v) => v.status === "sent" || v.status === "partial");
-        return {
-            outstanding: owed.reduce((n, v) => n + v.balanceCents, 0), owedCount: owed.length,
-            overdue: live.filter((v) => v.overdue).reduce((n, v) => n + v.balanceCents, 0), overdueCount: live.filter((v) => v.overdue).length,
-            drafts: live.filter((v) => v.status === "draft").length,
-            paid: live.reduce((n, v) => n + v.paidCents, 0),
-        };
-    }, [invoices]);
+    // Search once typing pauses, from the first page.
+    useEffect(() => {
+        const t = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300);
+        return () => clearTimeout(t);
+    }, [search]);
+
+    const clientOptions = useMemo(() => clients.map((c) => ({ value: c.clientId, label: c.name, hint: c.clientId })), [clients]);
+    const filtering = !!query || !!statusFilter;
+    const pages = {
+        page: list.page,
+        pageCount: Math.max(1, Math.ceil(list.total / list.pageSize)),
+        total: list.total,
+        from: list.total === 0 ? 0 : (list.page - 1) * list.pageSize + 1,
+        to: Math.min(list.total, list.page * list.pageSize),
+        setPage,
+    };
 
     // ── New invoice ─────────────────────────────────────────────────────────
     const startDraft = () => {
@@ -255,10 +282,10 @@ export function InvoicesTab() {
     return (
         <div className="space-y-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <Stat icon={Wallet} tone="amber" label="Outstanding" value={formatCents(stats.outstanding)} sub={`${stats.owedCount} sent, not fully paid`} />
-                <Stat icon={CircleAlert} tone="red" label="Overdue" value={formatCents(stats.overdue)} sub={`${stats.overdueCount} past the due date`} />
-                <Stat icon={FileText} tone="violet" label="Drafts" value={String(stats.drafts)} sub="Created, not sent yet" />
-                <Stat icon={CircleDollarSign} tone="green" label="Collected" value={formatCents(stats.paid)} sub="Payments recorded" />
+                <Stat icon={Wallet} tone="amber" label="Outstanding" value={formatCents(summary.outstandingCents)} sub={`${summary.owedCount} sent, not fully paid`} />
+                <Stat icon={CircleAlert} tone="red" label="Overdue" value={formatCents(summary.overdueCents)} sub={`${summary.overdueCount} past the due date`} />
+                <Stat icon={FileText} tone="violet" label="Drafts" value={String(summary.drafts)} sub="Created, not sent yet" />
+                <Stat icon={CircleDollarSign} tone="green" label="Collected" value={formatCents(summary.paidCents)} sub="Payments recorded" />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -267,7 +294,7 @@ export function InvoicesTab() {
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
                         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search invoices" aria-label="Search invoices" className="crm-input min-h-10 py-1.5 pl-9" />
                     </div>
-                    <Select ariaLabel="Filter by status" className="min-h-10 w-full py-1.5 sm:w-48" value={statusFilter} onChange={setStatusFilter}
+                    <Select ariaLabel="Filter by status" className="min-h-10 w-full py-1.5 sm:w-48" value={statusFilter} onChange={(v) => { setStatusFilter(v); setPage(1); }}
                         options={[{ value: "", label: "All statuses" }, { value: "draft", label: "Draft" }, { value: "sent", label: "Sent" }, { value: "overdue", label: "Overdue" }, { value: "partial", label: "Partially paid" }, { value: "paid", label: "Paid" }, { value: "void", label: "Void" }]} />
                 </div>
                 <button type="button" className="crm-btn crm-btn-primary" onClick={startDraft} disabled={clients.length === 0}>
@@ -279,16 +306,17 @@ export function InvoicesTab() {
             {loading && <div className="flex justify-center py-20"><Loader2 className="h-7 w-7 animate-spin text-[var(--crm-accent-text)]" /></div>}
             {error && <p role="alert" className="crm-card p-4 text-sm text-[var(--crm-red)]">{error}</p>}
 
-            {!loading && !error && (shown.length === 0 ? (
+            {!loading && !error && (invoices.length === 0 ? (
                 <div className="crm-card flex flex-col items-center px-6 py-14 text-center">
                     <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--crm-primary-soft)] text-[var(--crm-accent-text)]"><FileText className="h-5 w-5" /></div>
-                    <h3 className="mt-4 text-base font-semibold text-text-primary">{invoices.length === 0 ? "No invoices yet" : "No invoices match"}</h3>
+                    <h3 className="mt-4 text-base font-semibold text-text-primary">{!filtering && summary.count === 0 ? "No invoices yet" : "No invoices match"}</h3>
                     <p className="mt-1 max-w-md text-sm text-text-muted">
-                        {invoices.length === 0 ? "An invoice is built from a client's approved time. Approve time in Timesheets, then create the invoice here." : "Try a different search or status."}
+                        {!filtering && summary.count === 0 ? "An invoice is built from a client's approved time. Approve time in Timesheets, then create the invoice here." : "Try a different search or status."}
                     </p>
                 </div>
             ) : (
-                <div className="crm-card overflow-hidden overflow-x-auto">
+                <>
+                <div className={cn("crm-card overflow-hidden overflow-x-auto transition-opacity", fetching && "opacity-60")} aria-busy={fetching}>
                     <table className="crm-rows w-full min-w-[920px] text-left text-[15px]">
                         <thead className="border-b border-[var(--crm-border)]">
                             <tr>
@@ -298,7 +326,7 @@ export function InvoicesTab() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--crm-border)]">
-                            {shown.map((v) => (
+                            {invoices.map((v) => (
                                 <tr key={v.invoiceId} className={cn(v.status === "void" && "opacity-60")}>
                                     <td className="px-5 py-3.5">
                                         <button type="button" className="crm-focus rounded font-semibold text-[var(--crm-accent-text)] hover:underline" onClick={() => view(v)}>{v.invoiceId}</button>
@@ -320,6 +348,8 @@ export function InvoicesTab() {
                         </tbody>
                     </table>
                 </div>
+                <Pagination paged={pages} noun="invoices" />
+                </>
             ))}
 
             {/* New invoice */}

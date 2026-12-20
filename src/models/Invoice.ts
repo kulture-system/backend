@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 import type { InvoiceBasis, InvoiceGrouping, InvoiceItem, InvoiceLine } from '@/lib/billing/invoice';
 
 /**
@@ -113,5 +114,4 @@ const InvoiceSchema = new mongoose.Schema<InvoiceDocument>(
     { timestamps: true },
 );
 
-export default (mongoose.models.Invoice as mongoose.Model<InvoiceDocument>)
-    || mongoose.model<InvoiceDocument>('Invoice', InvoiceSchema);
+export default defineModel<InvoiceDocument>('Invoice', InvoiceSchema);

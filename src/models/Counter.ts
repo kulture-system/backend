@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 
 // Named atomic counters (e.g. "jobRef") for human-friendly sequential numbers.
 // Each document is one sequence: _id is the sequence name, seq its current value.
@@ -12,8 +13,7 @@ const CounterSchema = new mongoose.Schema<CounterDocument>({
     seq: { type: Number, default: 0 },
 });
 
-const Counter = (mongoose.models.Counter as mongoose.Model<CounterDocument>)
-    || mongoose.model<CounterDocument>('Counter', CounterSchema);
+const Counter = defineModel<CounterDocument>('Counter', CounterSchema);
 
 /** Atomically increment and return the next value for a named sequence. */
 export async function getNextSequence(name: string): Promise<number> {

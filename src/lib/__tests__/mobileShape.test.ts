@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    compileShiftNote, distanceFromSite, entryAsMobileTimesheet, geofenceProblem, geofenceRadius, isAppShiftId, localStamp, mobileStatus, shiftAsMobileTask,
+    compileShiftNote, distanceFromSite, earlyClockInProblem, entryAsMobileTimesheet, geofenceProblem, geofenceRadius, isAppShiftId, localStamp, mobileStatus, shiftAsMobileTask,
 } from '../scheduling/mobileShape.ts';
 
 const tz = 'America/Los_Angeles';
@@ -76,6 +76,21 @@ test('the saved note gathers notes, answers and the checklist', () => {
     assert.equal(compileShiftNote('', [], []), 'Completed via Pristine Mobile App');
 });
 
+test('an item answered in writing goes to the phone as text and into the note with its answer', () => {
+    const t = shiftAsMobileTask({ ...shift, checklist: [
+        { id: 'c1', description: 'Bathing', done: false },
+        { id: 'c2', description: 'Blood pressure', done: true, kind: 'text', answer: '120/80' },
+    ] }, client, [], '7', tz);
+    assert.deepEqual(t.checklist_items.map((c) => [c.id, c.type, c.finished, c.answer]), [['c1', 'checkbox', '0', ''], ['c2', 'text', '1', '120/80']]);
+
+    const note = compileShiftNote('', [], [
+        { description: 'Bathing', type: 'checkbox', finished: '1' },
+        { description: 'Blood pressure', type: 'text', finished: '1', answer: '120/80\nafter rest' },
+        { description: 'Weight', type: 'text', finished: '0', answer: '' },
+    ]);
+    assert.match(note, /\[X\] Bathing\n\[X\] Blood pressure: 120\/80 after rest\n\[ \] Weight: no answer/);
+});
+
 test('a client with a location needs the phone to be there; a client without one has no check', () => {
     assert.match(geofenceProblem(client, undefined, undefined) ?? '', /location is needed/);
     assert.match(geofenceProblem(client, 'x', -122.44) ?? '', /location is needed/);
@@ -91,4 +106,29 @@ test('a client with a location needs the phone to be there; a client without one
     assert.match(geofenceProblem(client, 47.26, -122.44) ?? '', /Out of Range\. You are \d+m away/);
     // no radius set → 50 m
     assert.match(geofenceProblem({ ...client, geofenceRadiusM: null }, 47.2506, -122.44) ?? '', /Out of Range/);
+});
+
+test('clock-in opens five minutes before the scheduled start', () => {
+    const at = (iso: string) => new Date(iso);
+    // 9:00 AM PST shift: 8:54 is refused, 8:55 and later are accepted
+    assert.equal(
+        earlyClockInProblem(shift.shiftStart, at('2026-12-21T16:54:59Z'), tz),
+        'Too early. This shift starts at 9:00 AM. You can clock in from 8:55 AM.',
+    );
+    assert.equal(earlyClockInProblem(shift.shiftStart, at('2026-12-21T16:55:00Z'), tz), null);
+    assert.equal(earlyClockInProblem(shift.shiftStart, at('2026-12-21T17:00:00Z'), tz), null);
+    assert.equal(earlyClockInProblem(shift.shiftStart, at('2026-12-21T19:30:00Z'), tz), null); // late is flagged, not refused
+    // the day before, by the business's clock: the message names the day
+    assert.equal(
+        earlyClockInProblem(shift.shiftStart, at('2026-12-21T07:30:00Z'), tz), // Dec 20, 11:30 PM PST
+        'Too early. This shift starts Mon, Dec 21 at 9:00 AM. You can clock in from 8:55 AM that day.',
+    );
+    // a different allowance can be passed in; no start time means nothing to wait for
+    assert.equal(earlyClockInProblem(shift.shiftStart, at('2026-12-21T16:40:00Z'), tz, 30), null);
+    assert.equal(earlyClockInProblem(null, at('2026-12-21T16:40:00Z'), tz), null);
+});
+
+test('the phone is told when clock-in opens', () => {
+    const t = shiftAsMobileTask(shift, client, [], '7', tz);
+    assert.equal(t.clock_in_opens_at, Math.floor(new Date('2026-12-21T16:55:00Z').getTime() / 1000));
 });

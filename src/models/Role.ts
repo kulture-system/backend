@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 import type { Permissions } from '@/lib/permissions';
 
 /**
@@ -27,5 +28,4 @@ const RoleSchema = new mongoose.Schema<RoleDocument>(
     { timestamps: true, minimize: false },
 );
 
-export default (mongoose.models.Role as mongoose.Model<RoleDocument>)
-    || mongoose.model<RoleDocument>('Role', RoleSchema);
+export default defineModel<RoleDocument>('Role', RoleSchema);

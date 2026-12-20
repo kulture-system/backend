@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
+import { CHECKLIST_KINDS, type ChecklistKind } from '@/lib/scheduling/checklist';
 
 /**
  * Shift — one scheduled visit for a Client. The app's own record; Perfex
@@ -10,7 +12,12 @@ import mongoose from 'mongoose';
 export interface ShiftChecklistItem {
     id: string;
     description: string;
+    /** `check`: the caregiver ticks it. `text`: the caregiver types an answer. */
+    kind: ChecklistKind;
+    /** Ticked, or (for a text item) answered. */
     done: boolean;
+    /** What the caregiver typed, for a text item. */
+    answer: string;
 }
 
 export interface ShiftDocument extends mongoose.Document {
@@ -36,6 +43,8 @@ export interface ShiftDocument extends mongoose.Document {
     billRateCents?: number | null;
     payRateCents?: number | null;
     billable: boolean;
+    /** This shift may take a caregiver past 40 scheduled hours in a week (its task can allow it too). Off unless switched on. */
+    overtimeAllowed: boolean;
 
     clockedInAt?: Date | null;
     clockedOutAt?: Date | null;
@@ -60,7 +69,9 @@ const ChecklistSchema = new mongoose.Schema(
     {
         id: { type: String, required: true },
         description: { type: String, required: true, trim: true },
+        kind: { type: String, enum: CHECKLIST_KINDS, default: 'check' },
         done: { type: Boolean, default: false },
+        answer: { type: String, default: '' },
     },
     { _id: false },
 );
@@ -82,6 +93,7 @@ const ShiftSchema = new mongoose.Schema<ShiftDocument>(
         billRateCents: { type: Number, default: null },
         payRateCents: { type: Number, default: null },
         billable: { type: Boolean, default: true },
+        overtimeAllowed: { type: Boolean, default: false },
         clockedInAt: { type: Date, default: null },
         clockedOutAt: { type: Date, default: null },
         openTimeEntryId: { type: String, default: null },
@@ -107,5 +119,4 @@ ShiftSchema.index(
     { unique: true, partialFilterExpression: { seriesId: { $type: 'string' } } },
 );
 
-export default (mongoose.models.Shift as mongoose.Model<ShiftDocument>)
-    || mongoose.model<ShiftDocument>('Shift', ShiftSchema);
+export default defineModel<ShiftDocument>('Shift', ShiftSchema);

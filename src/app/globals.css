@@ -308,7 +308,7 @@ html:not(.dark) {
 .border-cyan-500\/20,
 .border-cyan-500\/30,
 .border-cyan-500\/40 {
-  border-color: rgba(249, 115, 22, 0.25) !important;
+  border-color: var(--brand-primary-line, rgba(249, 115, 22, 0.25)) !important;
 }
 
 .focus\:border-cyan-500:focus {
@@ -317,7 +317,7 @@ html:not(.dark) {
 
 .focus\:ring-cyan-500:focus,
 .focus\:ring-cyan-500\/50:focus {
-  --tw-ring-color: rgba(249, 115, 22, 0.5) !important;
+  --tw-ring-color: var(--brand-primary-ring, rgba(249, 115, 22, 0.5)) !important;
 }
 
 .shadow-cyan-500\/10,
@@ -329,70 +329,78 @@ html:not(.dark) {
 /* ─────────────────────────────────────────────
    WORKSPACE — the admin dashboard's design language
    Scoped to `.crm` (the dashboard root) so the public site keeps its own
-   palette. Warm paper canvas, cream panels, a charcoal navigation rail and
-   the brand orange as the single accent. Generous radii and spacing; depth
-   comes from hairline borders, not shadows.
-   Contrast notes: the accent fill carries dark text (7:1; white on orange is
-   2.8:1). Accent *text* uses the deeper --crm-accent-text (≥ 4.5:1).
+   palette. Cool blue-grey canvas, white panels, a deep navy navigation rail
+   and one teal accent. Generous radii and spacing; depth comes from hairline
+   borders and a soft navy-tinted shadow.
+   Contrast notes: white text on the accent fill is 5:1; accent *text* uses
+   the deeper --crm-accent-text (≥ 4.5:1 on white and on the soft tint).
    ───────────────────────────────────────────── */
 .crm {
-  --background: #f6f4ee;
-  --foreground: #262220;
-  --text-primary: #262220;
-  --text-secondary: #57514a;
-  --text-muted: #736c61;
+  --background: #f3f6fb;
+  --foreground: #0f1e3d;
+  --text-primary: #0f1e3d;
+  --text-secondary: #42526b;
+  --text-muted: #5f6f88;
 
-  --surface-card: #fffdf9;
-  --border-card: #e7e2d7;
-  --surface-modal: #fffdf9;
-  --border-modal: #e7e2d7;
+  --surface-card: #ffffff;
+  --border-card: #e3e9f2;
+  --surface-modal: #ffffff;
+  --border-modal: #e3e9f2;
 
   --bg-input: #ffffff;
-  --border-input: #d9d3c6;
-  --text-input: #262220;
-  --placeholder-input: #9a9285;
+  --border-input: #d3dce9;
+  --text-input: #0f1e3d;
+  --placeholder-input: #8a98ad;
 
   /* Older tabs colour emphasis (text, and fills with white text) with
-     brand-primary: a burnt orange that passes both ways. */
-  --brand-primary: #c2410c;
-  --brand-primary-dark: #9a3412;
-  --brand-primary-light: #fdba74;
-  --brand-primary-muted: rgba(234, 88, 12, 0.1);
+     brand-primary: the teal accent, deep enough to pass both ways. */
+  --brand-primary: #0e7c72;
+  --brand-primary-dark: #0b655d;
+  --brand-primary-light: #7fd6cb;
+  --brand-primary-muted: rgba(14, 124, 114, 0.1);
+  --brand-primary-line: rgba(14, 124, 114, 0.28);
+  --brand-primary-ring: rgba(14, 124, 114, 0.45);
 
-  --crm-primary: #f9a23b;            /* accent fill */
-  --crm-primary-hover: #f48f1a;
-  --crm-on-primary: #2a1a06;         /* text on the accent fill */
-  --crm-accent-text: #b4530a;        /* accent used as text */
-  --crm-primary-soft: #fdf1dc;
-  --crm-border: #e7e2d7;
-  --crm-border-strong: #d2cbbc;
-  --crm-hover: #f4f0e7;
-  --crm-subtle: #f8f5ee;
-  --crm-shadow-sm: 0 1px 2px rgba(38, 34, 32, 0.04);
-  --crm-shadow-md: 0 6px 16px rgba(38, 34, 32, 0.08);
-  --crm-shadow-lg: 0 24px 60px rgba(38, 34, 32, 0.22);
+  --crm-primary: #0e7c72;            /* accent fill */
+  --crm-primary-hover: #0b655d;
+  --crm-on-primary: #ffffff;         /* text on the accent fill */
+  --crm-accent-text: #0b6f66;        /* accent used as text */
+  --crm-primary-soft: #e2f4f1;
+  --crm-border: #e3e9f2;
+  --crm-border-strong: #c9d4e3;
+  --crm-hover: #eef3f9;
+  --crm-subtle: #f6f8fc;
+  --crm-shadow-sm: 0 1px 2px rgba(15, 30, 61, 0.04), 0 4px 14px rgba(15, 30, 61, 0.04);
+  --crm-shadow-md: 0 8px 22px rgba(15, 30, 61, 0.10);
+  --crm-shadow-lg: 0 24px 60px rgba(15, 30, 61, 0.26);
   --crm-radius: 1rem;
   --crm-radius-sm: 0.75rem;
 
-  /* Navigation rail: charcoal in both themes. */
-  --crm-nav-bg: #262220;
-  --crm-nav-border: rgba(255, 255, 255, 0.08);
-  --crm-nav-text: #e6dfd3;
-  --crm-nav-muted: #a39b8d;
-  --crm-nav-hover: rgba(255, 255, 255, 0.05);
-  --crm-nav-active: rgba(249, 178, 84, 0.14);
-  --crm-nav-active-text: #f8c471;
+  /* Navigation rail: deep navy in both themes, the accent as the active fill. */
+  --crm-nav-bg: #0b1c3f;
+  --crm-nav-bg-end: #0a2550;
+  --crm-nav-border: rgba(255, 255, 255, 0.09);
+  --crm-nav-text: #dce5f4;
+  --crm-nav-muted: #93a6c6;
+  --crm-nav-hover: rgba(255, 255, 255, 0.07);
+  --crm-nav-active: #0e8478;
+  --crm-nav-active-text: #ffffff;
+  --crm-scrim: rgba(8, 18, 40, 0.55);
 
-  --sidebar-bg: #fffdf9;
-  --sidebar-border: #e7e2d7;
+  /* The soft wash behind the page heading. */
+  --crm-wash-a: rgba(14, 124, 114, 0.10);
+  --crm-wash-b: rgba(37, 99, 235, 0.07);
+
+  --sidebar-bg: #ffffff;
+  --sidebar-border: #e3e9f2;
 
   /* Status colours: text / soft background pairs, each ≥ 4.5:1. */
-  --crm-green: #2f6b4f;  --crm-green-soft: #e4efe8;
-  --crm-amber: #8a5a0b;  --crm-amber-soft: #fbf1d6;
-  --crm-red: #a8321f;    --crm-red-soft: #f9e6e0;
-  --crm-blue: #3b4f8f;   --crm-blue-soft: #e7eaf6;
-  --crm-violet: #5b3f8f; --crm-violet-soft: #ece4f7;
-  --crm-gray: #57514a;   --crm-gray-soft: #efebe2;
+  --crm-green: #0b6b4a;  --crm-green-soft: #e1f4ea;
+  --crm-amber: #8a4f08;  --crm-amber-soft: #fdf1d3;
+  --crm-red: #b3261a;    --crm-red-soft: #fde7e4;
+  --crm-blue: #1c4fc4;   --crm-blue-soft: #e4edfd;
+  --crm-violet: #5b3f9f; --crm-violet-soft: #ece6fa;
+  --crm-gray: #46556e;   --crm-gray-soft: #edf1f7;
 
   background-color: var(--background);
   color: var(--foreground);
@@ -400,53 +408,70 @@ html:not(.dark) {
 }
 
 .dark .crm {
-  --background: #1a1816;
-  --foreground: #f1ece3;
-  --text-primary: #f1ece3;
-  --text-secondary: #c7beb0;
-  --text-muted: #9f9688;
+  --background: #091327;
+  --foreground: #e8eef9;
+  --text-primary: #e8eef9;
+  --text-secondary: #b6c2d8;
+  --text-muted: #8b9bb8;
 
-  --surface-card: #24211e;
-  --border-card: #38332d;
-  --surface-modal: #24211e;
-  --border-modal: #38332d;
+  --surface-card: #101c35;
+  --border-card: #1f2e4d;
+  --surface-modal: #101c35;
+  --border-modal: #1f2e4d;
 
-  --bg-input: #1a1816;
-  --border-input: #453f37;
-  --text-input: #f1ece3;
-  --placeholder-input: #7d7568;
+  --bg-input: #091327;
+  --border-input: #2b3c60;
+  --text-input: #e8eef9;
+  --placeholder-input: #6f80a0;
 
-  --brand-primary: #f08a3c;
-  --brand-primary-dark: #c2410c;
-  --brand-primary-light: #fdba74;
-  --brand-primary-muted: rgba(240, 138, 60, 0.14);
+  --brand-primary: #38bfb0;
+  --brand-primary-dark: #2aa597;
+  --brand-primary-light: #8fe3d9;
+  --brand-primary-muted: rgba(56, 191, 176, 0.14);
+  --brand-primary-line: rgba(56, 191, 176, 0.3);
+  --brand-primary-ring: rgba(56, 191, 176, 0.5);
 
-  --crm-primary: #f9a23b;
-  --crm-primary-hover: #fbb45c;
-  --crm-accent-text: #f8b560;
-  --crm-primary-soft: rgba(249, 162, 59, 0.14);
-  --crm-border: #38332d;
-  --crm-border-strong: #4d463d;
-  --crm-hover: #2d2925;
-  --crm-subtle: #201d1a;
+  --crm-primary: #2fb5a6;
+  --crm-primary-hover: #45c7b9;
+  --crm-on-primary: #04211d;
+  --crm-accent-text: #62d5c8;
+  --crm-primary-soft: rgba(47, 181, 166, 0.15);
+  --crm-border: #1f2e4d;
+  --crm-border-strong: #33456b;
+  --crm-hover: #16233f;
+  --crm-subtle: #0d182f;
   --crm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --crm-shadow-md: 0 6px 16px rgba(0, 0, 0, 0.35);
   --crm-shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.6);
 
-  --crm-nav-bg: #141210;
-  --crm-nav-border: #2c2823;
+  --crm-nav-bg: #060e1f;
+  --crm-nav-bg-end: #081631;
+  --crm-nav-border: #16233f;
+  --crm-scrim: rgba(2, 6, 16, 0.65);
 
-  --sidebar-bg: #24211e;
-  --sidebar-border: #38332d;
+  --crm-wash-a: rgba(47, 181, 166, 0.10);
+  --crm-wash-b: rgba(80, 130, 255, 0.08);
 
-  --crm-green: #7fc79f;  --crm-green-soft: rgba(95, 170, 125, 0.16);
-  --crm-amber: #e9bd5b;  --crm-amber-soft: rgba(214, 160, 40, 0.16);
-  --crm-red: #f0907d;    --crm-red-soft: rgba(222, 100, 80, 0.17);
-  --crm-blue: #a3b4ee;   --crm-blue-soft: rgba(120, 140, 220, 0.18);
-  --crm-violet: #c6adf0; --crm-violet-soft: rgba(150, 115, 215, 0.18);
-  --crm-gray: #c7beb0;   --crm-gray-soft: rgba(160, 150, 135, 0.16);
+  --sidebar-bg: #101c35;
+  --sidebar-border: #1f2e4d;
+
+  --crm-green: #7fd3a8;  --crm-green-soft: rgba(80, 180, 130, 0.16);
+  --crm-amber: #edc063;  --crm-amber-soft: rgba(220, 165, 45, 0.16);
+  --crm-red: #f39a8c;    --crm-red-soft: rgba(230, 100, 85, 0.17);
+  --crm-blue: #9fbaf7;   --crm-blue-soft: rgba(100, 140, 240, 0.18);
+  --crm-violet: #c6b0f2; --crm-violet-soft: rgba(150, 120, 220, 0.18);
+  --crm-gray: #b6c2d8;   --crm-gray-soft: rgba(140, 160, 195, 0.16);
 
   color-scheme: dark;
+}
+
+/* The navigation rail and the wash behind the page heading. */
+.crm-rail { background: linear-gradient(180deg, var(--crm-nav-bg) 0%, var(--crm-nav-bg-end) 100%); }
+.crm-canvas {
+  background-image:
+    radial-gradient(52rem 20rem at 100% -2rem, var(--crm-wash-a), transparent 62%),
+    radial-gradient(34rem 16rem at 62% -6rem, var(--crm-wash-b), transparent 64%);
+  background-repeat: no-repeat;
 }
 
 @layer components {
@@ -604,6 +629,14 @@ html:not(.dark) .crm .crm-panel {
   color: var(--text-muted) !important;
 }
 .crm table tbody tr { border-color: var(--crm-border); }
+/* A translucent tint laid over a cell's own opaque colour, so a pinned (sticky)
+   cell keeps its tint without showing the rows that scroll under it. */
+.crm .crm-tint-primary { background-image: linear-gradient(var(--crm-primary-soft), var(--crm-primary-soft)); }
+.crm .crm-tint-amber {
+  background-image: linear-gradient(
+    color-mix(in oklab, var(--crm-amber-soft) 55%, transparent),
+    color-mix(in oklab, var(--crm-amber-soft) 55%, transparent));
+}
 .crm .crm-card table.crm-rows tbody tr:hover { background: var(--crm-hover); }
 
 /* Light theme: tints written for a dark canvas (300–500 on a 10% wash) are

@@ -33,9 +33,10 @@ export const complianceApi = createApi({
     }),
 
     // --- One staff member's requirement cards ------------------------------
+    // Addressed by the person's reference (lib/staffRef), not their staff number.
     getStaffCompliance: builder.query<any, string>({
-      query: (staffId) => `compliance/staff/${encodeURIComponent(staffId)}`,
-      providesTags: (_r, _e, staffId) => [{ type: "ComplianceStaffDetail", id: staffId }],
+      query: (staffRef) => `compliance/staff/${encodeURIComponent(staffRef)}`,
+      providesTags: (_r, _e, staffRef) => [{ type: "ComplianceStaffDetail", id: staffRef }],
     }),
 
     // --- Requirement catalog ------------------------------------------------
@@ -54,14 +55,14 @@ export const complianceApi = createApi({
     // A per-requirement write (verify / reject / set_expiry / add_evidence /
     // assign / unassign). Refreshes that staff member's cards, the staff list
     // (summary badges change), and the org overview.
-    staffComplianceAction: builder.mutation<any, { staffId: string; requirementKey: string; body: Record<string, any> }>({
-      query: ({ staffId, requirementKey, body }) => ({
-        url: `compliance/staff/${encodeURIComponent(staffId)}/${encodeURIComponent(requirementKey)}`,
+    staffComplianceAction: builder.mutation<any, { staffRef: string; requirementKey: string; body: Record<string, any> }>({
+      query: ({ staffRef, requirementKey, body }) => ({
+        url: `compliance/staff/${encodeURIComponent(staffRef)}/${encodeURIComponent(requirementKey)}`,
         method: "POST",
         body,
       }),
-      invalidatesTags: (_r, _e, { staffId }) => [
-        { type: "ComplianceStaffDetail", id: staffId },
+      invalidatesTags: (_r, _e, { staffRef }) => [
+        { type: "ComplianceStaffDetail", id: staffRef },
         { type: "ComplianceStaff", id: "LIST" },
         { type: "Overview", id: "SUMMARY" },
       ],

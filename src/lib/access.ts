@@ -83,4 +83,14 @@ export async function requireAnyPermission(needs: Need[]): Promise<string> {
     return access.email;
 }
 
+/**
+ * For the parts of the dashboard that have no permissions of their own yet
+ * (staff records, compliance, onboarding): administrators only.
+ */
+export async function requireFullAccess(): Promise<Access> {
+    const access = await signedIn();
+    if (!access.fullAccess) throw new AccessError(403, 'forbidden', `Your role (${access.roleName}) cannot open staff records. Ask an administrator.`);
+    return access;
+}
+
 export { isBuiltInRole };

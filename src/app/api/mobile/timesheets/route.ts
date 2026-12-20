@@ -3,7 +3,8 @@ import dbConnect from '@/lib/mongoose';
 import Timesheet from '@/models/perfex/Timesheet';
 import Task from '@/models/perfex/Task';
 import jwt from 'jsonwebtoken';
-import { listMobileTimeEntries } from '@/lib/mobileShiftService';
+import { getShiftSource, listMobileTimeEntries } from '@/lib/mobileShiftService';
+import { showsApp, showsPerfex } from '@/lib/scheduling/shiftSource';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-dev-secret-please-change-in-prod';
 
@@ -38,15 +39,19 @@ export async function GET(req: Request) {
             end_time: { $nin: [null, "", "0", 0], $exists: true }
         };
 
-        // Finished time entries on the app's own shifts, in the same row shape.
-        const appEntries = await listMobileTimeEntries(staffid.toString());
+        // The same lists the caregiver's shifts come from (set per caregiver
+        // on the Staff tab): Perfex timesheets, time on app shifts, or both.
+        const source = await getShiftSource(staffid.toString());
 
-        const totalTimesheets = (await Timesheet.countDocuments(query)) + appEntries.length;
+        // Finished time entries on the app's own shifts, in the same row shape.
+        const appEntries = showsApp(source) ? await listMobileTimeEntries(staffid.toString()) : [];
 
         // Fetch ALL matching timesheets, sort globally, then paginate manually.
         // This is necessary because end_time is stored in mixed formats (UNIX int string
         // vs "YYYY-MM-DD HH:MM:SS") so MongoDB can't sort them natively.
-        const allTimesheets: any[] = [...(await Timesheet.find(query).lean()), ...appEntries];
+        const perfexTimesheets: any[] = showsPerfex(source) ? await Timesheet.find(query).lean() : [];
+        const allTimesheets: any[] = [...perfexTimesheets, ...appEntries];
+        const totalTimesheets = allTimesheets.length;
 
         // Normalise end_time to ms — handles UNIX seconds strings and datetime strings
         const toMs = (t: any): number => {

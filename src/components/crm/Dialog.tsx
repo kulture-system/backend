@@ -11,7 +11,8 @@ interface Props {
     onClose: () => void;
     /** Block closing while a request is in flight. */
     busy?: boolean;
-    size?: "md" | "lg";
+    /** "xl" is for previews (a document, an image) that need the width. */
+    size?: "md" | "lg" | "xl";
     children: ReactNode;
     footer?: ReactNode;
 }
@@ -62,7 +63,7 @@ export function Dialog({ open, title, description, onClose, busy = false, size =
                 tabIndex={-1}
                 className={cn(
                     "crm-enter flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-[var(--crm-border)] bg-surface-modal shadow-[var(--crm-shadow-lg)] outline-none sm:rounded-2xl",
-                    size === "lg" ? "sm:max-w-2xl" : "sm:max-w-lg",
+                    size === "xl" ? "sm:max-w-5xl" : size === "lg" ? "sm:max-w-2xl" : "sm:max-w-lg",
                 )}
             >
                 <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-6">

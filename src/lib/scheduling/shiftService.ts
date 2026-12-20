@@ -12,9 +12,9 @@ import Settings from '@/models/Settings';
 import { nextEntityId, nextEntityIds } from '@/lib/entityIds';
 import CareTask from '@/models/CareTask';
 import { applyTaskToInput, taskProblem, type TaskValues, readTask } from './taskRules';
+import { textItemsFor, withKinds, wordings } from './checklist';
 import { DEFAULT_TIMEZONE, addDays, atLocalTime, isDateKey, parseClock, zonedDateKey } from '@/lib/scheduling/time';
 import { expandSeries, validatePattern, type SeriesPattern } from '@/lib/scheduling/recurrence';
-import { getOvertimePolicy } from '@/lib/overtimePolicy';
 import { forget, memo, recall, remember } from '@/lib/memo';
 import { overlaps, overtimeWarnings, round2, shiftHours, type OvertimeWarning } from '@/lib/scheduling/hours';
 import { deriveStatus, isOverdueClockIn, lateness, SHIFT_STATUS_LABEL } from '@/lib/scheduling/status';
@@ -83,10 +83,12 @@ export function serializeShift(s: Obj, now: Date = new Date()) {
         followerIds: s.followerIds ?? [],
         title: s.title ?? '',
         notes: s.notes ?? '',
-        checklist: s.checklist ?? [],
+        // Shifts saved before items had a kind are all tick boxes.
+        checklist: ((s.checklist as Obj[] | undefined) ?? []).map((c) => ({ id: c.id, description: c.description, kind: c.kind === 'text' ? 'text' : 'check', done: c.done === true, answer: String(c.answer ?? '') })),
         billRateCents: s.billRateCents ?? null,
         payRateCents: s.payRateCents ?? null,
         billable: s.billable !== false,
+        overtimeAllowed: s.overtimeAllowed === true,
         status,
         statusLabel: SHIFT_STATUS_LABEL[status],
         ...lateness(facts),
@@ -229,10 +231,14 @@ export async function scheduleIssues(proposed: Proposed[], tz: string): Promise<
     return { overtime: overtimeWarnings(withPeople, existing, undefined, tz), doubleBooked };
 }
 
-async function assertAllowed(issues: ScheduleIssues, input: Obj) {
-    // Overtime is a business setting. Switched off, there is no "schedule anyway".
-    if (issues.overtime.length > 0 && !(await getOvertimePolicy()).allowed) {
-        throw new ShiftError(409, 'overtime_not_allowed', 'This would put a caregiver over 40 scheduled hours in a week, and overtime is turned off. Shorten the shift or choose another caregiver.', issues);
+/**
+ * Refuse a save that causes `issues`, unless it is permitted and confirmed.
+ * `overtimePermitted`: the shift itself, or the task it is attached to, allows
+ * overtime. Without that there is no "schedule anyway" past 40 hours.
+ */
+async function assertAllowed(issues: ScheduleIssues, input: Obj, overtimePermitted: boolean) {
+    if (issues.overtime.length > 0 && !overtimePermitted) {
+        throw new ShiftError(409, 'overtime_not_allowed', 'This would put a caregiver over 40 scheduled hours in a week, and overtime is not allowed for this shift. Shorten it, choose another caregiver, or allow overtime on the shift or on its task.', issues);
     }
     if (issues.doubleBooked.length > 0 && input.allowDoubleBooking !== true) {
         throw new ShiftError(409, 'double_booked', 'A caregiver is already on another shift at that time. Confirm to schedule anyway.', issues);
@@ -242,16 +248,26 @@ async function assertAllowed(issues: ScheduleIssues, input: Obj) {
     }
 }
 
-function checklistFrom(v: unknown, existing: ShiftDocument['checklist'] = []) {
-    if (v === undefined) return existing;
+/**
+ * A shift's checklist from a request: wordings or records, each a tick box
+ * unless it says `kind: 'text'` or `textItems` names it. An item whose
+ * wording and kind did not change keeps the answer already typed for it.
+ */
+function checklistFrom(v: unknown, textItems: unknown, previous: ShiftDocument['checklist'] = []) {
     if (!Array.isArray(v)) throw new ShiftError(400, 'bad_input', 'checklist must be a list.');
+    const answered = new Map(previous.filter((c) => c.kind === 'text' && c.answer).map((c) => [c.description, c.answer]));
+    const kinds = withKinds(v, textItems);
+    let n = 0;
     return v
         .map((item, i) => {
             const o = typeof item === 'string' ? { description: item } : ((item || {}) as Obj);
             const description = String(o.description ?? '').trim();
-            return { id: String(o.id ?? `c${i + 1}`), description, done: o.done === true };
+            if (description === '') return null;
+            const kind = kinds[n++].kind;
+            const answer = kind === 'text' ? (answered.get(description) ?? '') : '';
+            return { id: String(o.id ?? `c${i + 1}`), description, kind, done: kind === 'text' ? answer !== '' : o.done === true, answer };
         })
-        .filter((c) => c.description !== '');
+        .filter((c): c is NonNullable<typeof c> => c !== null);
 }
 
 /**
@@ -259,9 +275,9 @@ function checklistFrom(v: unknown, existing: ShiftDocument['checklist'] = []) {
  * into the request (see taskRules). `input.taskId`: a task ID attaches,
  * null/'' detaches, undefined keeps `currentTaskId`.
  */
-async function withTask(input: Obj, clientId: string, currentTaskId: string | null, currentTitle = ''): Promise<{ input: Obj; taskId: string | null }> {
+async function withTask(input: Obj, clientId: string, currentTaskId: string | null, currentTitle = ''): Promise<{ input: Obj; taskId: string | null; taskAllowsOvertime: boolean }> {
     const taskId = input.taskId === undefined ? currentTaskId : (input.taskId ? String(input.taskId) : null);
-    if (!taskId) return { input, taskId: null };
+    if (!taskId) return { input, taskId: null, taskAllowsOvertime: false };
     const stored = (await CareTask.findOne({ taskId }).lean()) as unknown as Obj | null;
     const task = stored ? (readTask(stored) as unknown as TaskValues) : null;
     if (!task) throw new ShiftError(404, 'task_not_found', `No task with ID ${taskId}.`);
@@ -271,7 +287,7 @@ async function withTask(input: Obj, clientId: string, currentTaskId: string | nu
         : null;
     const problem = taskProblem(task, clientId, attaching, contractId);
     if (problem) throw new ShiftError(400, 'task_not_usable', problem);
-    return { input: applyTaskToInput(input, task, attaching, currentTitle), taskId };
+    return { input: applyTaskToInput(input, task, attaching, currentTitle), taskId, taskAllowsOvertime: stored?.overtimeAllowed === true };
 }
 
 // ── One-off shifts ─────────────────────────────────────────────────────────
@@ -279,14 +295,15 @@ async function withTask(input: Obj, clientId: string, currentTaskId: string | nu
 export async function createShift(rawInput: Obj, by: string) {
     const tz = await getBusinessTimezone();
     const client = await requireClient(rawInput.clientId);
-    const { input, taskId } = await withTask(rawInput, String(client.clientId), null);
+    const { input, taskId, taskAllowsOvertime } = await withTask(rawInput, String(client.clientId), null);
+    const overtimeAllowed = input.overtimeAllowed === true;
     const times = shiftTimes(input.date, input.startTime, input.endTime, tz);
     const caregiverIds = idList(input.caregiverIds, 'caregiverIds');
     const followerIds = idList(input.followerIds, 'followerIds');
     await requireStaff([...caregiverIds, ...followerIds]);
 
     const issues = await scheduleIssues([{ ...times, caregiverIds }], tz);
-    await assertAllowed(issues, input);
+    await assertAllowed(issues, input, overtimeAllowed || taskAllowsOvertime);
 
     const doc = await Shift.create({
         shiftId: await nextEntityId('shift'),
@@ -297,10 +314,11 @@ export async function createShift(rawInput: Obj, by: string) {
         followerIds,
         title: String(input.title ?? '').trim() || undefined,
         notes: String(input.notes ?? '').trim() || undefined,
-        checklist: checklistFrom(input.checklist ?? []),
+        checklist: checklistFrom(input.checklist ?? [], input.textItems),
         billRateCents: cents(input.billRateCents, 'billRateCents'),
         payRateCents: cents(input.payRateCents, 'payRateCents'),
         billable: input.billable !== false,
+        overtimeAllowed,
         createdBy: by,
         updatedBy: by,
     });
@@ -367,10 +385,11 @@ export async function updateShift(shiftId: string, rawInput: Obj, by: string) {
     }
     if (input.title !== undefined) shift.title = String(input.title).trim();
     if (input.notes !== undefined) shift.notes = String(input.notes).trim();
-    if (input.checklist !== undefined) shift.checklist = checklistFrom(input.checklist);
+    if (input.checklist !== undefined) shift.checklist = checklistFrom(input.checklist, input.textItems, shift.checklist);
     if (input.billRateCents !== undefined) shift.billRateCents = cents(input.billRateCents, 'billRateCents');
     if (input.payRateCents !== undefined) shift.payRateCents = cents(input.payRateCents, 'payRateCents');
     if (input.billable !== undefined) shift.billable = input.billable !== false;
+    if (input.overtimeAllowed !== undefined) shift.overtimeAllowed = input.overtimeAllowed === true;
 
     let issues: ScheduleIssues = { overtime: [], doubleBooked: [] };
     if ((rescheduled || reassigned || action === 'restore') && !shift.cancelledAt) {
@@ -378,7 +397,7 @@ export async function updateShift(shiftId: string, rawInput: Obj, by: string) {
             [{ id: shift.shiftId, shiftStart: shift.shiftStart, shiftEnd: shift.shiftEnd, caregiverIds: shift.caregiverIds }],
             tz,
         );
-        await assertAllowed(issues, input);
+        await assertAllowed(issues, input, shift.overtimeAllowed === true || tasked.taskAllowsOvertime);
     }
 
     // A shift changed on its own no longer follows its series.
@@ -413,10 +432,11 @@ function shiftsForSeries(series: Obj, from: string, to: string, tz: string) {
         followerIds: (series.followerIds as string[]) || [],
         title: series.title as string | undefined,
         notes: series.notes as string | undefined,
-        checklist: ((series.checklist as string[]) || []).map((description, i) => ({ id: `c${i + 1}`, description, done: false })),
+        checklist: withKinds(series.checklist, series.textItems).map((c, i) => ({ id: `c${i + 1}`, description: c.description, kind: c.kind, done: false, answer: '' })),
         billRateCents: (series.billRateCents as number | null) ?? null,
         payRateCents: (series.payRateCents as number | null) ?? null,
         billable: series.billable !== false,
+        overtimeAllowed: series.overtimeAllowed === true,
     }));
 }
 
@@ -506,7 +526,7 @@ function seriesFields(input: Obj, existing?: ShiftSeriesDocument) {
 export async function createSeries(rawInput: Obj, by: string) {
     const tz = await getBusinessTimezone();
     const client = await requireClient(rawInput.clientId);
-    const { input, taskId } = await withTask(rawInput, String(client.clientId), null);
+    const { input, taskId, taskAllowsOvertime } = await withTask(rawInput, String(client.clientId), null);
     const pattern = seriesFields(input);
     const caregiverIds = idList(input.caregiverIds, 'caregiverIds');
     const followerIds = idList(input.followerIds, 'followerIds');
@@ -520,17 +540,19 @@ export async function createSeries(rawInput: Obj, by: string) {
         followerIds,
         title: String(input.title ?? '').trim() || undefined,
         notes: String(input.notes ?? '').trim() || undefined,
-        checklist: Array.isArray(input.checklist) ? input.checklist.map((c) => String(c).trim()).filter(Boolean) : [],
+        checklist: wordings(input.checklist),
+        textItems: textItemsFor(wordings(input.checklist), input.textItems),
         billRateCents: cents(input.billRateCents, 'billRateCents'),
         payRateCents: cents(input.payRateCents, 'payRateCents'),
         billable: input.billable !== false,
+        overtimeAllowed: input.overtimeAllowed === true,
     };
 
     // Check the first stretch of the pattern before creating anything.
     const through = horizon(tz);
     const preview = shiftsForSeries({ ...fields, seriesId: 'preview' }, String(pattern.startDate), through, tz);
     const issues = await scheduleIssues(preview, tz);
-    await assertAllowed(issues, input);
+    await assertAllowed(issues, input, fields.overtimeAllowed || taskAllowsOvertime);
 
     forget(SERIES_GENERATED_KEY); // a new pattern has not been generated as far as the others
     const series = await ShiftSeries.create({ ...fields, seriesId: await nextEntityId('shiftSeries'), active: true, createdBy: by, updatedBy: by });
@@ -589,12 +611,15 @@ export async function updateSeries(seriesId: string, rawInput: Obj, by: string) 
         followerIds,
         title: input.title === undefined ? series.title : String(input.title).trim(),
         notes: input.notes === undefined ? series.notes : String(input.notes).trim(),
-        checklist: input.checklist === undefined
-            ? series.checklist
-            : (Array.isArray(input.checklist) ? input.checklist.map((c) => String(c).trim()).filter(Boolean) : []),
+        checklist: input.checklist === undefined ? series.checklist : wordings(input.checklist),
+        textItems: textItemsFor(
+            input.checklist === undefined ? wordings(series.checklist) : wordings(input.checklist),
+            input.textItems === undefined ? series.textItems : input.textItems,
+        ),
         billRateCents: input.billRateCents === undefined ? series.billRateCents : cents(input.billRateCents, 'billRateCents'),
         payRateCents: input.payRateCents === undefined ? series.payRateCents : cents(input.payRateCents, 'payRateCents'),
         billable: input.billable === undefined ? series.billable : input.billable !== false,
+        overtimeAllowed: input.overtimeAllowed === undefined ? series.overtimeAllowed === true : input.overtimeAllowed === true,
     };
 
     const through = horizon(tz);
@@ -607,7 +632,7 @@ export async function updateSeries(seriesId: string, rawInput: Obj, by: string) 
     const outgoing = ((await Shift.find(replaceable).select('shiftId').lean()) as unknown as Obj[]).map((s) => String(s.shiftId));
     // The shifts being replaced must not count against their own replacements.
     const issues = await scheduleIssuesExcluding(replacements, outgoing, tz);
-    await assertAllowed(issues, input);
+    await assertAllowed(issues, input, next.overtimeAllowed || tasked.taskAllowsOvertime);
 
     const removed = await Shift.deleteMany(replaceable);
     forget(SERIES_GENERATED_KEY);

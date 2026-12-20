@@ -1,23 +1,21 @@
 /**
- * The business's overtime policy, kept in Settings.
+ * What overtime is paid at, kept in Settings.
  *
- *   overtime_allowed     'true' | 'false'  — may a caregiver be scheduled past
- *                        40 hours in a week? Off unless switched on.
- *   overtime_multiplier  e.g. '1.5'        — what hours past 40 are paid at.
+ *   overtime_multiplier  e.g. '1.5'  — what hours past 40 in a week are paid at.
  *
- * With overtime off the schedule refuses such a shift outright. Payroll still
- * counts and pays any hours past 40 that were actually worked (a caregiver who
- * clocks out late has still worked them) and points them out.
+ * Whether a caregiver may be scheduled past 40 hours is not decided here: it
+ * is allowed per task or per shift (`overtimeAllowed`, off unless switched
+ * on), and the schedule refuses any other shift that would do it. Payroll
+ * counts and pays any hours past 40 that were actually worked, allowed or not
+ * (a caregiver who clocks out late has still worked them).
  */
 import Settings from '@/models/Settings';
 import { memo } from '@/lib/memo';
 
-export const OVERTIME_ALLOWED_KEY = 'overtime_allowed';
 export const OVERTIME_MULTIPLIER_KEY = 'overtime_multiplier';
 export const DEFAULT_OVERTIME_MULTIPLIER = 1.5;
 
 export interface OvertimePolicy {
-    allowed: boolean;
     multiplier: number;
 }
 
@@ -33,10 +31,6 @@ export function getOvertimePolicy(): Promise<OvertimePolicy> {
 }
 
 async function loadOvertimePolicy(): Promise<OvertimePolicy> {
-    const docs = await Settings.find({ key: { $in: [OVERTIME_ALLOWED_KEY, OVERTIME_MULTIPLIER_KEY] } }).lean<Array<{ key: string; value?: string }>>();
-    const value = (key: string) => docs.find((d) => d.key === key)?.value;
-    return {
-        allowed: value(OVERTIME_ALLOWED_KEY) === 'true',
-        multiplier: parseMultiplier(value(OVERTIME_MULTIPLIER_KEY)) ?? DEFAULT_OVERTIME_MULTIPLIER,
-    };
+    const doc = await Settings.findOne({ key: OVERTIME_MULTIPLIER_KEY }).lean<{ value?: string }>();
+    return { multiplier: parseMultiplier(doc?.value) ?? DEFAULT_OVERTIME_MULTIPLIER };
 }

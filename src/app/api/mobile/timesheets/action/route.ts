@@ -8,8 +8,9 @@ import Timesheet from '@/models/perfex/Timesheet';
 import { uploadBase64Image } from '@/lib/cloudinary';
 import { getIO } from '@/lib/socket';
 import { fetchPerfex } from '@/lib/perfex';
-import { clockIn, clockOut, openAppShiftId, MobileShiftError } from '@/lib/mobileShiftService';
+import { clockIn, clockOut, getShiftSource, openAppShiftId, MobileShiftError } from '@/lib/mobileShiftService';
 import { isAppShiftId } from '@/lib/scheduling/mobileShape';
+import { startRefusal } from '@/lib/scheduling/shiftSource';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-dev-secret-please-change-in-prod';
 const PERFEX_ENDPOINT = process.env.PERFEX_ENDPOINT;
@@ -85,6 +86,16 @@ export async function POST(req: Request) {
         }
 
         await dbConnect();
+
+        // The shift's ID decides which system records it: an app shift (SH-…)
+        // is clocked in this database, anything else in Perfex. A caregiver may
+        // only start a shift from a list they are on (set per caregiver on the
+        // Staff tab). Ending is never refused, so a shift that was running when
+        // the setting changed can always be closed where it was opened.
+        if (action === 'start') {
+            const refusal = startRefusal(await getShiftSource(String(staff_id)), isAppShiftId(task_id));
+            if (refusal) return NextResponse.json({ error: refusal, code: 'shift_source' }, { status: 403 });
+        }
 
         // The app's own shifts never touch Perfex.
         if (isAppShiftId(task_id)) return appShiftAction(String(staff_id), body);

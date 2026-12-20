@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Lock, Pencil, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
+import { Pagination, usePaged } from "@/components/crm/Pagination";
 import { Select } from "@/components/crm/Select";
 import { RESOURCES, can, type Permissions, type ResourceKey } from "@/lib/permissions";
 
@@ -112,6 +113,7 @@ export function TeamTab() {
         }
     };
 
+    const userPages = usePaged(users);
     if (loading) return <div className="crm-card flex justify-center py-20"><Loader2 className="h-7 w-7 animate-spin text-[var(--crm-accent-text)]" /></div>;
     if (error) return <p role="alert" className="crm-card p-5 text-sm text-[var(--crm-red)]">{error}</p>;
 
@@ -138,7 +140,7 @@ export function TeamTab() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--crm-border)]">
-                            {users.map((u) => {
+                            {userPages.rows.map((u) => {
                                 const self = u.email === me?.email;
                                 return (
                                     <tr key={u.id}>
@@ -155,6 +157,7 @@ export function TeamTab() {
                         </tbody>
                     </table>
                 </div>
+                <Pagination paged={userPages} noun="people" className="border-t border-[var(--crm-border)] px-4 py-3 md:px-5" />
             </section>
 
             <section className="crm-card overflow-hidden" aria-labelledby="team-roles">

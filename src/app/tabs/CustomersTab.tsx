@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useGetCustomersQuery } from "@/lib/features/api/perfexApi";
 import { PerfexImportButton } from "@/components/PerfexImportModal";
+import { Pagination, usePaged } from "@/components/crm/Pagination";
 import { Loader2, AlertCircle, Building2, MapPin, X, Phone, Globe, Hash, CreditCard, ListTodo, Search } from "lucide-react";
 
 export function CustomersTab() {
@@ -16,6 +17,7 @@ export function CustomersTab() {
     const filtered = search.trim()
         ? customerList.filter(c => `${c.company} ${c.city} ${c.country}`.toLowerCase().includes(search.toLowerCase()))
         : customerList;
+    const pages = usePaged(filtered, search.trim().toLowerCase());
 
     if (isLoading) return <div className="flex justify-center py-20"><Loader2 className="h-10 w-10 text-cyan-500 animate-spin" /></div>;
     if (rtkError) return (
@@ -62,7 +64,7 @@ export function CustomersTab() {
                                         {search ? `No customers matching "${search}".` : "No customers found."}
                                     </td>
                                 </tr>
-                            ) : filtered.map((customer) => (
+                            ) : pages.rows.map((customer) => (
                                 <tr
                                     key={customer.userid}
                                     onClick={() => setSelectedCustomerId(customer.userid)}
@@ -102,7 +104,8 @@ export function CustomersTab() {
                         </tbody>
                     </table>
                 </div>
-                {filtered.length > 0 && (
+                <Pagination paged={pages} noun="customers" className="border-t border-white/[0.04] p-3" />
+                {filtered.length > 0 && pages.pageCount <= 1 && (
                     <div className="p-3 border-t border-white/[0.04] bg-white/[0.01] text-[10px] font-bold text-slate-500 text-right uppercase tracking-wider">
                         {filtered.length} customer{filtered.length !== 1 ? "s" : ""}
                     </div>

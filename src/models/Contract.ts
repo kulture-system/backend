@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 
 /**
  * Contract — who is billed for care (a facility, an agency, a payer, or a
@@ -68,5 +69,4 @@ const ContractSchema = new mongoose.Schema<ContractDocument>(
 // One app record per Perfex customer.
 ContractSchema.index({ 'perfexRef.id': 1 }, { unique: true, sparse: true });
 
-export default (mongoose.models.Contract as mongoose.Model<ContractDocument>)
-    || mongoose.model<ContractDocument>('Contract', ContractSchema);
+export default defineModel<ContractDocument>('Contract', ContractSchema);

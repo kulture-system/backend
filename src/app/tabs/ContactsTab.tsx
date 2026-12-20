@@ -1,12 +1,14 @@
 "use client";
 
 import { useGetContactsQuery } from "@/lib/features/api/perfexApi";
+import { Pagination, usePaged } from "@/components/crm/Pagination";
 import { Loader2, AlertCircle, UsersRound, Phone, Mail } from "lucide-react";
 
 export function ContactsTab() {
     const { data: rawData, isLoading, error: rtkError } = useGetContactsQuery();
 
     const contactList: any[] = Array.isArray(rawData) ? rawData : (rawData && Array.isArray(rawData.data) ? rawData.data : []);
+    const pages = usePaged(contactList, "", 24);
 
     if (isLoading) {
         return (
@@ -30,8 +32,9 @@ export function ContactsTab() {
     }
 
     return (
+        <div className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {contactList.map((contact) => (
+            {pages.rows.map((contact) => (
                 <div 
                     key={contact.id} 
                     className="crm-card p-5 rounded-2xl hover:border-cyan-500/30 transition-all shadow-md flex items-start gap-4 group"
@@ -57,6 +60,8 @@ export function ContactsTab() {
                     </div>
                 </div>
             ))}
+        </div>
+        <Pagination paged={pages} noun="contacts" />
         </div>
     );
 }

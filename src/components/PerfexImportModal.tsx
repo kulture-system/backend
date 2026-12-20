@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Download, Link2, Loader2, RefreshCw, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Pagination, usePaged } from "@/components/crm/Pagination";
 
 /**
  * "Import from Perfex" — a live view of what Perfex has, compared with the
@@ -214,6 +215,7 @@ export function PerfexImportModal({ type, open, onClose, onChanged }: Props) {
     const canBulkImport = (it: ListItem) => it.status === "new" && !it.missingCustomer?.needsReview && !it.blocked;
     const selectable = visible.filter(canBulkImport);
     const allVisibleSelected = selectable.length > 0 && selectable.every((it) => selected.has(it.perfexId));
+    const pages = usePaged(visible, `${filter}|${search.trim().toLowerCase()}`, 50);
 
     const toggle = (id: string) => setSelected((prev) => {
         const next = new Set(prev);
@@ -531,6 +533,7 @@ export function PerfexImportModal({ type, open, onClose, onChanged }: Props) {
                             )}
 
                             {visible.length > 0 && (
+                                <>
                                 <ul className="divide-y divide-border-modal rounded-xl border border-border-modal">
                                     {selectable.length > 0 && (
                                         <li className="flex items-center gap-3 px-4 py-2 bg-black/[0.03] dark:bg-white/[0.03]">
@@ -552,7 +555,7 @@ export function PerfexImportModal({ type, open, onClose, onChanged }: Props) {
                                             </label>
                                         </li>
                                     )}
-                                    {visible.map((it) => {
+                                    {pages.rows.map((it) => {
                                         const meta = STATUS_META[it.status];
                                         const bulk = canBulkImport(it);
                                         return (
@@ -621,6 +624,8 @@ export function PerfexImportModal({ type, open, onClose, onChanged }: Props) {
                                         );
                                     })}
                                 </ul>
+                                <Pagination paged={pages} noun={noun.perfex} className="mt-3" />
+                                </>
                             )}
                         </div>
 

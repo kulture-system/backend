@@ -11,6 +11,7 @@ import UploadAsset from '@/models/UploadAsset';
 import { deleteAssetByUrl } from '@/lib/cloudinary';
 import { refreshStaffComplianceStatus, isExpiryElapsed } from '@/lib/compliance';
 import { metadataValueError } from '@/lib/documentMetadata';
+import { resolveStaffRef } from '@/lib/staffRef';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,13 @@ export async function POST(
     }
 
     await dbConnect();
-    const { staffId, requirementKey } = await params;
+    // The path carries the person's sealed reference (lib/staffRef), not their staff number.
+    const { staffId: ref, requirementKey } = await params;
+    const staffId = resolveStaffRef(ref);
+    if (!staffId) {
+      console.warn('[Compliance Staff Action] Staff not found');
+      return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
+    }
     const body = (await request.json().catch(() => ({}))) as {
       action?: Action;
       reason?: string;

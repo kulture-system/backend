@@ -7,6 +7,8 @@
  * are in use. The ID tells them apart: `SH-…` is an app shift.
  */
 import { toZonedParts } from './time.ts';
+import { cleanAnswer } from './checklist.ts';
+import { EARLY_CLOCK_IN_MINUTES, clockInOpensAt, isTooEarlyToClockIn } from './status.ts';
 
 export const APP_SHIFT_ID = /^SH-/;
 export const APP_TIME_ENTRY_ID = /^TE-/;
@@ -31,7 +33,7 @@ export interface MobileShift {
     shiftEnd: Date;
     title?: string | null;
     notes?: string | null;
-    checklist?: Array<{ id: string; description: string; done: boolean }>;
+    checklist?: Array<{ id: string; description: string; done: boolean; kind?: string; answer?: string }>;
     caregiverIds?: string[];
 }
 
@@ -106,11 +108,16 @@ export function shiftAsMobileTask(
         startdate: `${shift.date} ${localStamp(shift.shiftStart, tz).slice(11)}`,
         duedate: localStamp(shift.shiftEnd, tz).slice(0, 10),
         datefinished: status === '5' && lastOut ? localStamp(lastOut, tz) : null,
+        // Unix second from which the server accepts a clock-in. The app locks its
+        // start button until then; Perfex tasks do not carry it and are not locked.
+        clock_in_opens_at: Math.floor(clockInOpensAt(shift.shiftStart).getTime() / 1000),
         rel_type: 'project',
         rel_id: shift.clientId,
         assignees: (shift.caregiverIds ?? []).map((id) => ({ assigneeid: id })),
         checklist_items: (shift.checklist ?? []).map((c, i) => ({
             id: c.id, taskid: shift.shiftId, description: c.description, finished: c.done ? '1' : '0', list_order: String(i + 1),
+            // `text`: the caregiver types an answer instead of ticking. Perfex tasks have no `type`: all tick boxes.
+            type: c.kind === 'text' ? 'text' : 'checkbox', answer: c.kind === 'text' ? (c.answer ?? '') : '',
         })),
         customfields: [
             { label: 'Shift Start', value: localStamp(shift.shiftStart, tz) },
@@ -159,8 +166,14 @@ export function compileShiftNote(
     }
     if (Array.isArray(checklistItems) && checklistItems.length > 0) {
         out += 'Checklist Items:\n';
-        for (const item of checklistItems as Array<{ finished?: unknown; description?: unknown }>) {
-            out += `${String(item.finished) === '1' ? '[X]' : '[ ]'} ${item.description}\n`;
+        for (const item of checklistItems as Array<{ finished?: unknown; description?: unknown; type?: unknown; answer?: unknown }>) {
+            if (item.type === 'text') {
+                // A written answer: shown ticked when there is one, with the answer after the item.
+                const answer = cleanAnswer(item.answer).replace(/\s*\n\s*/g, ' ');
+                out += `${answer ? '[X]' : '[ ]'} ${item.description}: ${answer || 'no answer'}\n`;
+            } else {
+                out += `${String(item.finished) === '1' ? '[X]' : '[ ]'} ${item.description}\n`;
+            }
         }
         out += '\n';
     }
@@ -207,6 +220,30 @@ export function distanceFromSite(client: Pick<MobileClient, 'lat' | 'lng'> | nul
  * Perfex path only checks when a position is sent.) A client with no
  * location has no check.
  */
+const clockLabel = (date: Date, tz: string) =>
+    new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(date);
+const dayLabel = (date: Date, tz: string) =>
+    new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' }).format(date);
+
+/**
+ * Why a clock-in is refused for being too early, or null when it may go
+ * ahead. Clock-in opens `EARLY_CLOCK_IN_MINUTES` before the scheduled start;
+ * times in the message are the business's clock.
+ */
+export function earlyClockInProblem(
+    shiftStart: Date | null | undefined,
+    now: Date,
+    tz: string,
+    earlyMinutes: number = EARLY_CLOCK_IN_MINUTES,
+): string | null {
+    if (!shiftStart || !isTooEarlyToClockIn(shiftStart, now, earlyMinutes)) return null;
+    const opens = clockInOpensAt(shiftStart, earlyMinutes);
+    const otherDay = localStamp(opens, tz).slice(0, 10) !== localStamp(now, tz).slice(0, 10);
+    return otherDay
+        ? `Too early. This shift starts ${dayLabel(shiftStart, tz)} at ${clockLabel(shiftStart, tz)}. You can clock in from ${clockLabel(opens, tz)} that day.`
+        : `Too early. This shift starts at ${clockLabel(shiftStart, tz)}. You can clock in from ${clockLabel(opens, tz)}.`;
+}
+
 export function geofenceProblem(client: MobileClient | null, lat: unknown, lng: unknown): string | null {
     if (!hasSiteLocation(client)) return null;
     const dist = distanceFromSite(client, lat, lng);

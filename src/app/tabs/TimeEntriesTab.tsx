@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, CircleAlert, Clock, Download, FileText, Hourglass, Loader2, MapPin, Pencil, Timer, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
+import { Pagination, usePaged } from "@/components/crm/Pagination";
 import { Select } from "@/components/crm/Select";
 import { Stat } from "@/components/crm/Stat";
 import { WeekNav, dayLabel } from "@/components/crm/WeekNav";
@@ -32,7 +33,7 @@ interface CareReport {
     report: {
         _id: string; staff_name: string; time_taken: string | null; note: string;
         questionnaire: Array<{ question?: string; answer?: string }>;
-        checklist_items: Array<{ id?: string; description?: string; finished?: unknown }>;
+        checklist_items: Array<{ id?: string; description?: string; finished?: unknown; type?: string; answer?: string }>;
         customer_signature: { url: string } | null; staff_signature: { url: string } | null;
     };
     shift: { shiftId: string; title: string; date: string };
@@ -80,6 +81,8 @@ export function TimeEntriesTab() {
     const [weekStart, setWeekStart] = useState(() => weekStartOf(today));
     const [view, setView] = useState<View>("pending");
     const [staffFilter, setStaffFilter] = useState("");
+    /** True when the week holds more entries than the server sends at once. */
+    const [truncated, setTruncated] = useState(false);
     const [entries, setEntries] = useState<Entry[]>([]);
     const [tz, setTz] = useState("");
     const [loading, setLoading] = useState(true);
@@ -136,6 +139,7 @@ export function TimeEntriesTab() {
             if (!res.ok) throw new Error(data.error || "Could not load timesheets.");
             setEntries(data.entries || []);
             setTz(data.timezone || "");
+            setTruncated(!!data.truncated);
             setSelected(new Set());
         } catch (err) {
             setError(err instanceof Error ? err.message : "Could not load timesheets.");
@@ -156,6 +160,7 @@ export function TimeEntriesTab() {
         && (view === "all" || (view === "approved" ? e.approved : !e.approved)));
     const approvable = shown.filter((e) => !e.approved && !e.running);
     const allPicked = approvable.length > 0 && approvable.every((e) => selected.has(e.timeEntryId));
+    const pages = usePaged(shown, `${weekStart}|${staffFilter}|${view}`);
 
     const stats = useMemo(() => {
         const closed = entries.filter((e) => !e.running);
@@ -268,6 +273,11 @@ export function TimeEntriesTab() {
                 {loading && <div className="flex justify-center border-t border-[var(--crm-border)] py-20"><Loader2 className="h-7 w-7 animate-spin text-[var(--crm-accent-text)]" /></div>}
                 {error && <p role="alert" className="border-t border-[var(--crm-border)] p-5 text-sm text-[var(--crm-red)]">{error}</p>}
 
+                {truncated && !loading && !error && (
+                    <p role="status" className="border-t border-[var(--crm-border)] bg-[var(--crm-amber-soft)] px-5 py-3 text-sm text-[var(--crm-amber)]">
+                        This week has more than 1,000 entries. Only the 1,000 most recent are loaded, and the totals above cover those.
+                    </p>
+                )}
                 {!loading && !error && (shown.length === 0 ? (
                     <div className="flex flex-col items-center border-t border-[var(--crm-border)] px-6 py-14 text-center">
                         <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--crm-primary-soft)] text-[var(--crm-accent-text)]"><Clock className="h-5 w-5" /></div>
@@ -281,12 +291,13 @@ export function TimeEntriesTab() {
                         </p>
                     </div>
                 ) : (
+                    <>
                     <div className="overflow-x-auto border-t border-[var(--crm-border)]">
                         <table className="crm-rows w-full min-w-[1040px] text-left text-[15px]">
                             <thead className="border-b border-[var(--crm-border)]">
                                 <tr>
                                     <th scope="col" className="w-12 px-5 py-3">
-                                        <input type="checkbox" aria-label="Select all that can be approved" className="h-4 w-4 accent-[var(--crm-primary-hover)]"
+                                        <input type="checkbox" aria-label={pages.pageCount > 1 ? `Select all ${approvable.length} that can be approved, on every page` : "Select all that can be approved"} className="h-4 w-4 accent-[var(--crm-primary-hover)]"
                                             checked={allPicked} disabled={approvable.length === 0}
                                             onChange={(e) => setSelected(e.target.checked ? new Set(approvable.map((x) => x.timeEntryId)) : new Set())} />
                                     </th>
@@ -296,7 +307,7 @@ export function TimeEntriesTab() {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--crm-border)]">
-                                {shown.map((e) => {
+                                {pages.rows.map((e) => {
                                     const diff = e.running ? 0 : e.hours - e.scheduledHours;
                                     return (
                                         <tr key={e.timeEntryId}>
@@ -370,6 +381,8 @@ export function TimeEntriesTab() {
                             </tbody>
                         </table>
                     </div>
+                    <Pagination paged={pages} noun="entries" className="border-t border-[var(--crm-border)] px-4 py-3 md:px-5" />
+                    </>
                 ))}
                 {tz && !loading && <p className="border-t border-[var(--crm-border)] px-5 py-3 text-right text-xs text-text-muted">Times in {tz}</p>}
             </div>
@@ -450,8 +463,21 @@ export function TimeEntriesTab() {
                                 <ul className="space-y-1.5">
                                     {report.report.checklist_items.map((c, i) => (
                                         <li key={c.id ?? i} className="flex items-start gap-2">
-                                            <span className={cn("crm-pill shrink-0", ticked(c.finished) ? "crm-pill--green" : "crm-pill--amber")}>{ticked(c.finished) ? "Done" : "Not done"}</span>
-                                            <span className="text-text-primary">{c.description}</span>
+                                            {c.type === "text" ? (
+                                                // An item answered in writing: the answer is the record.
+                                                <>
+                                                    <span className={cn("crm-pill shrink-0", c.answer ? "crm-pill--green" : "crm-pill--amber")}>{c.answer ? "Answered" : "No answer"}</span>
+                                                    <span className="min-w-0 text-text-primary">
+                                                        {c.description}
+                                                        {c.answer && <span className="mt-0.5 block whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]">{c.answer}</span>}
+                                                    </span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <span className={cn("crm-pill shrink-0", ticked(c.finished) ? "crm-pill--green" : "crm-pill--amber")}>{ticked(c.finished) ? "Done" : "Not done"}</span>
+                                                    <span className="text-text-primary">{c.description}</span>
+                                                </>
+                                            )}
                                         </li>
                                     ))}
                                 </ul>

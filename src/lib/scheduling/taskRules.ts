@@ -52,6 +52,8 @@ export interface TaskValues {
     clientId?: string | null;
     contractId?: string | null;
     checklist: string[];
+    /** The checklist wordings answered in writing instead of ticked. */
+    textItems?: string[] | null;
     instructions?: string | null;
     billRateCents?: number | null;
     payRateCents?: number | null;
@@ -60,7 +62,7 @@ export interface TaskValues {
 }
 
 /** The request keys a task owns once a shift is attached to it. */
-export const TASK_OWNED_KEYS = ['checklist', 'notes', 'billRateCents', 'payRateCents', 'billable'] as const;
+export const TASK_OWNED_KEYS = ['checklist', 'textItems', 'notes', 'billRateCents', 'payRateCents', 'billable'] as const;
 
 type Obj = Record<string, unknown>;
 
@@ -86,6 +88,7 @@ export function applyTaskToInput(input: Obj, task: TaskValues, attaching: boolea
     for (const k of TASK_OWNED_KEYS) delete out[k];
     if (!attaching) return out;
     out.checklist = [...task.checklist];
+    out.textItems = [...(task.textItems ?? [])];
     out.notes = task.instructions ?? '';
     out.billRateCents = task.billRateCents ?? null;
     out.payRateCents = task.payRateCents ?? null;

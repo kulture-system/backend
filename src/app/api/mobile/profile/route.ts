@@ -34,7 +34,7 @@ export async function GET(req: Request) {
         }
 
         // Exclude sensitive fields before returning
-        const { otpCode, otpExpiry, ...safeStaffData } = staff;
+        const { otpCode, otpExpiry, passwordHash, ...safeStaffData } = staff;
 
         return NextResponse.json({
             success: true,

@@ -10,13 +10,16 @@ import Client from '@/models/Client';
 import Contract from '@/models/Contract';
 import TimeEntry from '@/models/TimeEntry';
 import Task from '@/models/perfex/Task';
+import Staff from '@/models/Staff';
 import ServiceReport from '@/models/ServiceReport';
 import { nextEntityId } from '@/lib/entityIds';
 import { uploadBase64Image } from '@/lib/cloudinary';
 import { getBusinessTimezone } from '@/lib/scheduling/shiftService';
 import { lateness } from '@/lib/scheduling/status';
+import { recordVisit } from '@/lib/scheduling/checklist';
+import { parseShiftSource, showsApp, type ShiftSource } from '@/lib/scheduling/shiftSource';
 import {
-    compileShiftNote, entryAsMobileTimesheet, geofenceProblem, shiftAsMobileTask,
+    compileShiftNote, earlyClockInProblem, entryAsMobileTimesheet, geofenceProblem, shiftAsMobileTask,
     type MobileClient, type MobileEntry, type MobileShift,
 } from '@/lib/scheduling/mobileShape';
 
@@ -55,15 +58,45 @@ async function shape(shifts: MobileShift[], staffId: string) {
     });
 }
 
-/** This caregiver's app shifts, soonest first, in the shape of Perfex tasks. */
-export async function listMobileShifts(staffId: string) {
+/** Where this caregiver's phone gets its shifts from (`perfex` when unset or unknown). */
+export async function getShiftSource(staffId: string): Promise<ShiftSource> {
+    const staff = (await Staff.findOne({ staffid: staffId }).select('shiftSource').lean()) as { shiftSource?: unknown } | null;
+    return parseShiftSource(staff?.shiftSource);
+}
+
+const LIST_LIMIT = 300;
+const listWindow = (staffId: string) => {
     const now = Date.now();
-    const shifts = (await Shift.find({
+    return {
         caregiverIds: staffId,
         cancelledAt: null,
         shiftStart: { $gte: new Date(now - WINDOW_DAYS_BACK * DAY_MS), $lte: new Date(now + WINDOW_DAYS_AHEAD * DAY_MS) },
-    }).sort({ shiftStart: 1 }).limit(300).lean()) as unknown as MobileShift[];
+    };
+};
+
+/** This caregiver's app shifts, soonest first, in the shape of Perfex tasks. */
+export async function listMobileShifts(staffId: string) {
+    const shifts = (await Shift.find(listWindow(staffId)).sort({ shiftStart: 1 }).limit(LIST_LIMIT).lean()) as unknown as MobileShift[];
     return shape(shifts, staffId);
+}
+
+/**
+ * The app shifts this caregiver's phone lists under their setting. Someone
+ * who is not on app shifts still gets the one they are clocked in to, so a
+ * shift that was running when the setting changed can be ended.
+ */
+export async function mobileShiftsFor(staffId: string, source: ShiftSource) {
+    if (showsApp(source)) return listMobileShifts(staffId);
+    const openId = await openAppShiftId(staffId);
+    if (!openId) return [];
+    const shift = (await Shift.findOne({ shiftId: openId }).lean()) as unknown as MobileShift | null;
+    return shift ? shape([shift], staffId) : [];
+}
+
+/** How many shifts `mobileShiftsFor` returns, without building them. */
+export async function countMobileShiftsFor(staffId: string, source: ShiftSource): Promise<number> {
+    if (showsApp(source)) return Math.min(LIST_LIMIT, await Shift.countDocuments(listWindow(staffId)));
+    return (await openAppShiftId(staffId)) ? 1 : 0;
 }
 
 /** One app shift for the caregiver assigned to it. */
@@ -80,19 +113,31 @@ export async function openAppShiftId(staffId: string): Promise<string | null> {
     return open?.shiftId ?? null;
 }
 
-/** The Perfex task this caregiver has a running timer on, if any (same test the Perfex path uses). */
-async function openPerfexTaskId(staffId: string): Promise<string | null> {
-    const active = (await Task.findOne({
-        $and: [
-            { $or: [{ 'assignees.assigneeid': staffId }, { assignees: staffId }] },
-            {
-                $or: [
-                    { status: '4' },
-                    { timesheets: { $elemMatch: { staff_id: staffId, $or: [{ end_time: '0' }, { end_time: null }, { end_time: '' }] } } },
-                ],
-            },
-        ],
-    }).select('id').lean()) as { id?: string } | null;
+/** Perfex tasks assigned to this caregiver (assignees arrive as objects or as plain IDs). */
+export const perfexAssignedFilter = (staffId: string) => ({
+    $or: [{ 'assignees.assigneeid': staffId }, { assignees: staffId }],
+});
+
+/**
+ * Perfex tasks this caregiver has a running timer on: the same test that
+ * blocks them from starting a second shift, so whatever blocks them is
+ * always something they can open and end.
+ */
+export const perfexRunningFilter = (staffId: string) => ({
+    $and: [
+        perfexAssignedFilter(staffId),
+        {
+            $or: [
+                { status: '4' },
+                { timesheets: { $elemMatch: { staff_id: staffId, $or: [{ end_time: '0' }, { end_time: null }, { end_time: '' }] } } },
+            ],
+        },
+    ],
+});
+
+/** The Perfex task this caregiver has a running timer on, if any. */
+export async function openPerfexTaskId(staffId: string): Promise<string | null> {
+    const active = (await Task.findOne(perfexRunningFilter(staffId)).select('id').lean()) as { id?: string } | null;
     return active?.id ? String(active.id) : null;
 }
 
@@ -115,11 +160,14 @@ export async function clockIn(shiftId: string, staffId: string, input: { note?: 
     const activeId = (await openAppShiftId(staffId)) ?? (await openPerfexTaskId(staffId));
     if (activeId) throw new MobileShiftError(409, ALREADY_ACTIVE, { active_task_id: activeId });
 
+    const now = new Date();
+    const early = earlyClockInProblem(shift.shiftStart, now, await getBusinessTimezone());
+    if (early) throw new MobileShiftError(403, early);
+
     const client = (await Client.findOne({ clientId: shift.clientId }).lean()) as unknown as MobileClient | null;
     const out = geofenceProblem(client, input.lat, input.lng);
     if (out) throw new MobileShiftError(403, out);
 
-    const now = new Date();
     const timeEntryId = await nextEntityId('timeEntry');
     try {
         await TimeEntry.create({
@@ -171,18 +219,19 @@ export async function clockOut(shiftId: string, staffId: string, input: ClockOut
     const shift = await Shift.findOne({ shiftId });
     if (!shift) throw new MobileShiftError(404, 'Shift not found.');
 
+    // The shift says which items are ticked and which are answered in writing;
+    // the phone supplies only the ticks and the answers (see recordVisit).
+    const items = shift.checklist.length > 0
+        ? recordVisit(shift.checklist, input.checklist_items)
+        : (Array.isArray(input.checklist_items) ? input.checklist_items : []);
+
     const now = new Date();
     entry.endAt = now;
-    entry.note = compileShiftNote(input.note, input.questionnaire, input.checklist_items);
+    entry.note = compileShiftNote(input.note, input.questionnaire, items);
     entry.endLat = coord(input.lat);
     entry.endLng = coord(input.lng);
     entry.lateOut = lateness({ shiftEnd: shift.shiftEnd, clockedOutAt: now }).lateOut;
     await entry.save();
-
-    // Goals the caregiver ticked stay ticked (another caregiver's visit cannot untick them).
-    const items = Array.isArray(input.checklist_items) ? (input.checklist_items as Array<{ id?: unknown; finished?: unknown }>) : [];
-    const done = new Set(items.filter((i) => String(i.finished) === '1').map((i) => String(i.id)));
-    for (const c of shift.checklist) if (done.has(c.id)) c.done = true;
 
     // The shift is closed once nobody is still clocked in to it.
     const stillOpen = (await TimeEntry.findOne({ shiftId, endAt: null }).select('timeEntryId').lean()) as { timeEntryId?: string } | null;
@@ -210,7 +259,7 @@ export async function clockOut(shiftId: string, staffId: string, input: ClockOut
     return { timeEntryId: entry.timeEntryId, end_time: Math.floor(now.getTime() / 1000) };
 }
 
-/** This caregiver's finished time entries, as Perfex-shaped timesheet rows. */
+/** This caregiver's finished time entries on app shifts, as Perfex-shaped timesheet rows. */
 export async function listMobileTimeEntries(staffId: string) {
     const entries = (await TimeEntry.find({ staffId, endAt: { $ne: null } }).sort({ endAt: -1 }).limit(500).lean()) as unknown as MobileEntry[];
     if (entries.length === 0) return [];

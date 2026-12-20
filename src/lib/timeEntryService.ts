@@ -30,6 +30,9 @@ function localInput(date: Date | null | undefined, tz: string): string | null {
 
 export type EntryStatusFilter = 'pending' | 'approved' | 'all';
 
+/** The most entries one list request returns (newest first). */
+const LIST_MAX = 1000;
+
 export async function listTimeEntries(f: { from?: string; to?: string; staffId?: string; clientId?: string; status?: EntryStatusFilter }) {
     const tz = await getBusinessTimezone();
     const query: Obj = {};
@@ -45,8 +48,11 @@ export async function listTimeEntries(f: { from?: string; to?: string; staffId?:
     if (f.status === 'approved') query.approvedAt = { $ne: null };
     if (f.status === 'pending') query.approvedAt = null;
 
-    const entries = (await TimeEntry.find(query).sort({ startAt: -1 }).limit(1000).lean()) as unknown as Array<TimeEntryDocument & Obj>;
-    if (entries.length === 0) return { timezone: tz, entries: [] };
+    // One more than the limit is read, so a list that was cut short can say so.
+    const found = (await TimeEntry.find(query).sort({ startAt: -1 }).limit(LIST_MAX + 1).lean()) as unknown as Array<TimeEntryDocument & Obj>;
+    const truncated = found.length > LIST_MAX;
+    const entries = truncated ? found.slice(0, LIST_MAX) : found;
+    if (entries.length === 0) return { timezone: tz, truncated, entries: [] };
     const [shifts, clients, staff, reports] = await Promise.all([
         Shift.find({ shiftId: { $in: [...new Set(entries.map((e) => e.shiftId))] } }).select('shiftId title date shiftStart shiftEnd invoiceId').lean() as unknown as Promise<Obj[]>,
         Client.find({ clientId: { $in: [...new Set(entries.map((e) => e.clientId))] } }).select('clientId name lat lng geofenceRadiusM').lean() as unknown as Promise<Obj[]>,
@@ -61,6 +67,7 @@ export async function listTimeEntries(f: { from?: string; to?: string; staffId?:
 
     return {
         timezone: tz,
+        truncated,
         entries: entries.map((e) => {
             const shift = shiftById.get(e.shiftId);
             const late = lateness({

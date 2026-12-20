@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 import { PerfexRefSchema, type PerfexRef } from '@/models/Contract';
 import { TASK_STATUSES, type TaskStatus } from '@/lib/scheduling/taskRules';
 
@@ -29,12 +30,16 @@ export interface CareTaskDocument extends mongoose.Document {
     contractId?: string | null;
     /** Present when imported from a Perfex task: { id, snapshot, importedAt, refreshedAt, by }. */
     perfexRef?: PerfexRef;
-    /** Daily goals / ADLs, copied onto each attached shift to be ticked off. */
+    /** Daily goals / ADLs, copied onto each attached shift to be ticked off or answered. */
     checklist: string[];
+    /** The checklist wordings the caregiver answers in writing instead of ticking (see scheduling/checklist). */
+    textItems: string[];
     /** Hourly rates in cents; null = use the client / caregiver default. */
     billRateCents?: number | null;
     payRateCents?: number | null;
     billable: boolean;
+    /** Shifts attached to this task may take a caregiver past 40 scheduled hours in a week. Off unless switched on. */
+    overtimeAllowed: boolean;
     createdBy?: string;
     updatedBy?: string;
 }
@@ -48,12 +53,14 @@ const CareTaskSchema = new mongoose.Schema<CareTaskDocument>(
         // Set when the task was imported from a Perfex task (see perfexImport).
         perfexRef: { type: PerfexRefSchema, default: undefined },
         checklist: { type: [String], default: [] },
+        textItems: { type: [String], default: [] },
         description: { type: String, trim: true },
         instructions: { type: String },
         status: { type: String, enum: TASK_STATUSES, default: 'not_started' },
         billRateCents: { type: Number, default: null },
         payRateCents: { type: Number, default: null },
         billable: { type: Boolean, default: true },
+        overtimeAllowed: { type: Boolean, default: false },
         createdBy: { type: String },
         updatedBy: { type: String },
     },
@@ -62,5 +69,4 @@ const CareTaskSchema = new mongoose.Schema<CareTaskDocument>(
 
 CareTaskSchema.index({ 'perfexRef.id': 1 }, { unique: true, sparse: true });
 
-export default (mongoose.models.CareTask as mongoose.Model<CareTaskDocument>)
-    || mongoose.model<CareTaskDocument>('CareTask', CareTaskSchema);
+export default defineModel<CareTaskDocument>('CareTask', CareTaskSchema);

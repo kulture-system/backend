@@ -10,17 +10,17 @@ type View = "staff" | "requirements" | "retention";
 
 export function ComplianceTab() {
   const [view, setView] = useState<View>("staff");
-  const [initialStaffId, setInitialStaffId] = useState<string | undefined>(undefined);
+  const [initialSearch, setInitialSearch] = useState<string | undefined>(undefined);
 
-  // Support deep-links from the staff detail page: /dashboard?tab=compliance&staff=<id>
-  // Consume the `staff` param ONCE, then strip it from the URL — otherwise it
-  // persists and re-opens the detail modal on every reload/revisit of this tab.
+  // Deep link from the staff page: /dashboard?tab=compliance&staff=<name>. The
+  // value pre-fills the staff search (a name, never a staff number). It is used
+  // once and then taken out of the address, so a reload shows the full list.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const staff = params.get("staff");
     if (staff) {
       setView("staff");
-      setInitialStaffId(staff);
+      setInitialSearch(staff);
       params.delete("staff");
       const query = params.toString();
       window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
@@ -57,7 +57,8 @@ export function ComplianceTab() {
         </div>
       </div>
 
-      {view === "staff" && <StaffComplianceTable initialStaffId={initialStaffId} />}
+      {/* Keyed so the table starts over with the search filled in once the link has been read. */}
+      {view === "staff" && <StaffComplianceTable key={initialSearch ?? "all"} initialSearch={initialSearch} />}
       {view === "requirements" && <RequirementsManager />}
       {view === "retention" && <RetentionManager />}
     </div>

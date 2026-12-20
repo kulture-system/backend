@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { zonedTimeToUtc, toZonedParts, zonedDateKey, parseLocalDateTime, weekStartOf, addDays, parseClock, isDateKey } from '../scheduling/time.ts';
+import { zonedTimeToUtc, toZonedParts, zonedDateKey, parseLocalDateTime, weekStartOf, addDays, parseClock, isDateKey, monthOf, addMonths, monthRange, monthGridDays } from '../scheduling/time.ts';
+import { shortAddress, fullAddress } from '../address.ts';
 import { expandSeries, validatePattern } from '../scheduling/recurrence.ts';
 import { shiftHours, weeklyHours, overtimeWarnings, overlaps } from '../scheduling/hours.ts';
 import { deriveStatus, lateness, isOverdueClockIn } from '../scheduling/status.ts';
@@ -147,4 +148,55 @@ test('"has not clocked in" alert window', () => {
     assert.equal(isOverdueClockIn({ ...base, clockedInAt: start }, at('2026-06-01T17:10:00Z')), false);
     assert.equal(isOverdueClockIn(base, at('2026-06-02T02:00:00Z')), false); // over → Missed instead
     assert.equal(isOverdueClockIn({ ...base, caregiverCount: 0 }, at('2026-06-01T17:10:00Z')), false);
+});
+
+test('months: key, stepping across a year end, first and last day', () => {
+    assert.equal(monthOf('2026-12-19'), '2026-12');
+    assert.equal(addMonths('2026-12', 1), '2027-01');
+    assert.equal(addMonths('2027-01', -1), '2026-12');
+    assert.equal(addMonths('2026-03', -14), '2025-01');
+    assert.deepEqual(monthRange('2026-12'), { first: '2026-12-01', last: '2026-12-31' });
+    assert.deepEqual(monthRange('2028-02'), { first: '2028-02-01', last: '2028-02-29' }); // leap year
+    assert.deepEqual(monthRange('2027-02'), { first: '2027-02-01', last: '2027-02-28' });
+});
+
+test('month calendar covers whole weeks around the month', () => {
+    // December 2026: the 1st is a Tuesday, the 31st a Thursday → 5 weeks.
+    const dec = monthGridDays('2026-12');
+    assert.equal(dec.length, 35);
+    assert.equal(dec[0], '2026-11-29');
+    assert.equal(dec[34], '2027-01-02');
+    // February 2026 starts on a Sunday and has 28 days → exactly 4 weeks.
+    const feb = monthGridDays('2026-02');
+    assert.equal(feb.length, 28);
+    assert.equal(feb[0], '2026-02-01');
+    assert.equal(feb[27], '2026-02-28');
+    // August 2026: the 1st is a Saturday → 6 weeks.
+    const aug = monthGridDays('2026-08');
+    assert.equal(aug.length, 42);
+    assert.equal(aug[0], '2026-07-26');
+    assert.equal(aug[41], '2026-09-05');
+    // Monday weeks.
+    assert.equal(monthGridDays('2026-12', 1)[0], '2026-11-30');
+    // Every day of the month is in the grid exactly once.
+    assert.equal(dec.filter((d) => monthOf(d) === '2026-12').length, 31);
+});
+
+test('addresses: short form for tight spaces, full form for the record', () => {
+    const a = { address: '4127 N Pearl St', city: 'Tacoma', state: 'WA', zip: '98407' };
+    assert.equal(shortAddress(a), '4127 N Pearl St, Tacoma');
+    assert.equal(fullAddress(a), '4127 N Pearl St, Tacoma, WA 98407');
+    // Everything typed into the one address field.
+    const oneField = { address: '4127 N Pearl St, Tacoma, WA 98407' };
+    assert.equal(shortAddress(oneField), '4127 N Pearl St, Tacoma');
+    assert.equal(fullAddress(oneField), '4127 N Pearl St, Tacoma, WA 98407');
+    // City repeated in both places is not doubled.
+    assert.equal(fullAddress({ address: '918 S Union Ave, Tacoma', city: 'Tacoma', state: 'WA' }), '918 S Union Ave, Tacoma, WA');
+    // A state code inside another word is not mistaken for the state.
+    assert.equal(fullAddress({ address: '12 Water St', city: 'Tacoma', state: 'WA' }), '12 Water St, Tacoma, WA');
+    // Partial and empty records.
+    assert.equal(shortAddress({ city: 'Tacoma', state: 'WA' }), 'Tacoma, WA');
+    assert.equal(shortAddress({ address: '  ', city: null }), '');
+    assert.equal(fullAddress({}), '');
+    assert.equal(shortAddress(undefined), '');
 });

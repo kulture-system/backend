@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { defineModel } from '@/models/defineModel';
 
 /**
  * TimeEntry — one clock-in / clock-out by one caregiver on one Shift. The
@@ -59,5 +60,4 @@ TimeEntrySchema.index(
     { name: 'one_running_timer_per_staff', unique: true, partialFilterExpression: { endAt: null } },
 );
 
-export default (mongoose.models.TimeEntry as mongoose.Model<TimeEntryDocument>)
-    || mongoose.model<TimeEntryDocument>('TimeEntry', TimeEntrySchema);
+export default defineModel<TimeEntryDocument>('TimeEntry', TimeEntrySchema);

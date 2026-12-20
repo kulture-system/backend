@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, Ban, Clock, Download, Loader2, Lock, TrendingUp, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
+import { Pagination, usePaged } from "@/components/crm/Pagination";
 import { Stat } from "@/components/crm/Stat";
 import { dayLabel } from "@/components/crm/WeekNav";
 import { addDays, weekStartOf, zonedDateKey } from "@/lib/scheduling/time";
@@ -20,7 +21,7 @@ import { OVERTIME_MULTIPLIER, WEEKLY_REGULAR_HOURS, payrollDetailCsv, payrollSum
 interface Preview extends PayrollDraft {
     from: string; to: string;
     leftOut: { notApproved: number; running: number; alreadyPaid: number };
-    overtime: { allowed: boolean; multiplier: number };
+    overtime: { multiplier: number };
 }
 interface Run {
     payrollRunId: string; from: string; to: string; totals: PayrollDraft["totals"]; caregivers: number;
@@ -135,8 +136,9 @@ export function PayrollTab() {
 
     const t = preview?.totals;
     const rows = preview?.rows ?? [];
+    const rowPages = usePaged(rows, `${from}|${to}`);
+    const runPages = usePaged(runs);
     const left = preview?.leftOut;
-    const overtimeWorkedWhileOff = !!preview && !preview.overtime.allowed && preview.totals.overtimeHours > 0;
     const th = "whitespace-nowrap px-4 py-3";
     const num = "whitespace-nowrap px-4 py-3.5 text-right tabular-nums";
 
@@ -184,11 +186,10 @@ export function PayrollTab() {
                 </div>
 
                 {notice && <p role="status" className="mx-4 mb-4 rounded-xl bg-[var(--crm-green-soft)] px-4 py-2.5 text-sm text-[var(--crm-green)] md:mx-5">{notice}</p>}
-                {!loading && left && (left.notApproved > 0 || left.running > 0 || (t?.unratedHours ?? 0) > 0 || overtimeWorkedWhileOff) && (
+                {!loading && left && (left.notApproved > 0 || left.running > 0 || (t?.unratedHours ?? 0) > 0) && (
                     <ul className="mx-4 mb-4 space-y-1 rounded-xl bg-[var(--crm-amber-soft)] px-4 py-2.5 text-sm text-[var(--crm-amber)] md:mx-5">
                         {left.notApproved > 0 && <li>{plural(left.notApproved, "entry in this period is", "entries in this period are")} not approved yet and not included. Approve that time in Timesheets first.</li>}
                         {left.running > 0 && <li>{plural(left.running, "caregiver is", "caregivers are")} still clocked in; that time is not included.</li>}
-                        {overtimeWorkedWhileOff && <li>Overtime is turned off in Settings, but {hrs(t!.overtimeHours)} hours past {WEEKLY_REGULAR_HOURS} in a week were worked. They are paid at {preview!.overtime.multiplier}×.</li>}
                         {(t?.unratedHours ?? 0) > 0 && <li>{hrs(t!.unratedHours)} hours have no pay rate (none on the shift, its task or the caregiver), so they add nothing to gross pay.</li>}
                     </ul>
                 )}
@@ -206,6 +207,7 @@ export function PayrollTab() {
                         </p>
                     </div>
                 ) : (
+                    <>
                     <div className="overflow-x-auto border-t border-[var(--crm-border)]">
                         <table className="crm-rows w-full min-w-[820px] text-left text-[15px]">
                             <caption className="sr-only">Hours and gross pay per caregiver, {period(from, to)}</caption>
@@ -216,7 +218,7 @@ export function PayrollTab() {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--crm-border)]">
-                                {rows.map((r) => (
+                                {rowPages.rows.map((r) => (
                                     <tr key={r.staffId}>
                                         <th scope="row" className="px-5 py-3.5 font-semibold text-text-primary">
                                             {r.staffName}
@@ -244,6 +246,8 @@ export function PayrollTab() {
                             </tfoot>
                         </table>
                     </div>
+                    <Pagination paged={rowPages} noun="caregivers" className="border-t border-[var(--crm-border)] px-4 py-3 md:px-5" />
+                    </>
                 ))}
             </section>
 
@@ -262,7 +266,7 @@ export function PayrollTab() {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--crm-border)]">
-                                {runs.map((r) => (
+                                {runPages.rows.map((r) => (
                                     <tr key={r.payrollRunId} className={r.voided ? "text-text-muted" : undefined}>
                                         <th scope="row" className="px-5 py-3.5 font-semibold text-text-primary">
                                             {r.payrollRunId}
@@ -290,6 +294,7 @@ export function PayrollTab() {
                             </tbody>
                         </table>
                     </div>
+                    <Pagination paged={runPages} noun="pay periods" className="border-t border-[var(--crm-border)] px-4 py-3 md:px-5" />
                 </section>
             )}
 
