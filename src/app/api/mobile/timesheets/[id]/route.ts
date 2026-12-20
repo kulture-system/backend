@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
 import Task from '@/models/Task';
 import jwt from 'jsonwebtoken';
+import { getMobileTimeEntry, MobileShiftError } from '@/lib/mobileShiftService';
+import { isAppTimeEntryId } from '@/lib/scheduling/mobileShape';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-dev-secret-please-change-in-prod';
 
@@ -18,10 +20,21 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
         const token = authHeader.split(' ')[1];
-        jwt.verify(token, JWT_SECRET); // throws if invalid
+        const decoded: any = jwt.verify(token, JWT_SECRET); // throws if invalid
 
         await dbConnect();
         const { id: timesheetId } = await params;
+
+        // A time entry on one of the app's own shifts (TE-…).
+        if (isAppTimeEntryId(timesheetId)) {
+            try {
+                const found = await getMobileTimeEntry(timesheetId, String(decoded?.userid ?? ''));
+                return NextResponse.json({ success: true, ...found });
+            } catch (err) {
+                if (err instanceof MobileShiftError) return NextResponse.json({ error: err.message }, { status: err.status });
+                throw err;
+            }
+        }
 
         // Find the Task that owns this timesheet by scanning the embedded timesheets array.
         const task = await Task.findOne({ 'timesheets.id': timesheetId }).lean() as any;

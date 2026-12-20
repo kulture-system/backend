@@ -3,6 +3,8 @@ import dbConnect from '@/lib/mongoose';
 import Task from '@/models/Task';
 import Project from '@/models/Project';
 import jwt from 'jsonwebtoken';
+import { getMobileShift, MobileShiftError } from '@/lib/mobileShiftService';
+import { isAppShiftId } from '@/lib/scheduling/mobileShape';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-dev-secret-please-change-in-prod';
 
@@ -28,6 +30,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         }
 
         await dbConnect();
+
+        // An app shift (SH-…), served in the same shape as a Perfex task.
+        if (isAppShiftId(id)) {
+            try {
+                return NextResponse.json({ success: true, data: await getMobileShift(id, String(staffid)) });
+            } catch (err) {
+                if (err instanceof MobileShiftError) return NextResponse.json({ error: err.message }, { status: err.status });
+                throw err;
+            }
+        }
 
         const task: any = await Task.findOne({ id }).lean();
 

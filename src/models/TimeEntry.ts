@@ -51,10 +51,12 @@ const TimeEntrySchema = new mongoose.Schema<TimeEntryDocument>(
     { timestamps: true },
 );
 
-// A caregiver can have only one running timer at a time.
+// A caregiver can have only one running timer at a time. The index is named:
+// left to the default it would be `staffId_1`, the same as the plain index on
+// that field above, and MongoDB would refuse to create it.
 TimeEntrySchema.index(
     { staffId: 1 },
-    { unique: true, partialFilterExpression: { endAt: null } },
+    { name: 'one_running_timer_per_staff', unique: true, partialFilterExpression: { endAt: null } },
 );
 
 export default (mongoose.models.TimeEntry as mongoose.Model<TimeEntryDocument>)

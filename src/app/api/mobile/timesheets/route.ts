@@ -3,6 +3,7 @@ import dbConnect from '@/lib/mongoose';
 import Timesheet from '@/models/Timesheet';
 import Task from '@/models/Task';
 import jwt from 'jsonwebtoken';
+import { listMobileTimeEntries } from '@/lib/mobileShiftService';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-dev-secret-please-change-in-prod';
 
@@ -37,12 +38,15 @@ export async function GET(req: Request) {
             end_time: { $nin: [null, "", "0", 0], $exists: true }
         };
 
-        const totalTimesheets = await Timesheet.countDocuments(query);
+        // Finished time entries on the app's own shifts, in the same row shape.
+        const appEntries = await listMobileTimeEntries(staffid.toString());
+
+        const totalTimesheets = (await Timesheet.countDocuments(query)) + appEntries.length;
 
         // Fetch ALL matching timesheets, sort globally, then paginate manually.
         // This is necessary because end_time is stored in mixed formats (UNIX int string
         // vs "YYYY-MM-DD HH:MM:SS") so MongoDB can't sort them natively.
-        const allTimesheets = await Timesheet.find(query).lean();
+        const allTimesheets: any[] = [...(await Timesheet.find(query).lean()), ...appEntries];
 
         // Normalise end_time to ms — handles UNIX seconds strings and datetime strings
         const toMs = (t: any): number => {
@@ -65,7 +69,7 @@ export async function GET(req: Request) {
 
         const hydrated = rawTimesheets.map((ts: any) => ({
             ...ts,
-            task_name: taskMap[ts.task_id] || 'Unknown Shift'
+            task_name: ts.task_name || taskMap[ts.task_id] || 'Unknown Shift'
         }));
 
         return NextResponse.json({

@@ -3,6 +3,7 @@ import dbConnect from '@/lib/mongoose';
 import Task, { TaskDocument } from '@/models/Task';
 import Project from '@/models/Project';
 import jwt from 'jsonwebtoken';
+import { listMobileShifts } from '@/lib/mobileShiftService';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fallback-dev-secret-please-change-in-prod';
 
@@ -79,6 +80,12 @@ export async function GET(req: Request) {
             }
             return task;
         }));
+
+        // The app's own shifts (SH-…) for this caregiver, in the same shape,
+        // ahead of the Perfex tasks. They ride on the first page only so
+        // paging through Perfex tasks is unchanged.
+        const appShifts = startParam === 0 ? await listMobileShifts(String(staffid)) : [];
+        tasks.unshift(...appShifts);
 
         return NextResponse.json({
             success: true,
