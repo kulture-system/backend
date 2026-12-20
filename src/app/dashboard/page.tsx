@@ -19,6 +19,7 @@ import { TimeEntriesTab } from "../tabs/TimeEntriesTab";
 import { InvoicesTab } from "../tabs/InvoicesTab";
 import { PayrollTab } from "../tabs/PayrollTab";
 import { TeamTab } from "../tabs/TeamTab";
+import { ShiftAlertsBell } from "@/components/crm/ShiftAlertsBell";
 import { can, type Permissions, type ResourceKey } from "@/lib/permissions";
 import { StaffTab } from "../tabs/StaffTab";
 import { CustomersTab } from "../tabs/CustomersTab";
@@ -275,6 +276,7 @@ export default function Dashboard() {
             <ChevronRight className="hidden h-4 w-4 text-text-muted sm:inline" aria-hidden="true" />
             <span className="truncate font-semibold text-text-primary" aria-current="page">{active.label}</span>
           </nav>
+          {can(me?.permissions, "schedule", "view") && <ShiftAlertsBell onOpenSchedule={() => select("schedule")} />}
           <button
             type="button"
             onClick={toggleTheme}
