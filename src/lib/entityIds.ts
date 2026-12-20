@@ -12,6 +12,7 @@
  *   TimeEntry  TE-000012   (one clock-in/clock-out; Perfex "timesheet")
  *   CareTask   TK-000012   (reusable goals, notes and rates that shifts attach to)
  *   Invoice    INV-000012  (bills a Contract for a Client's approved time)
+ *   PayrollRun PR-000012   (one finalized pay period: caregivers' hours and gross pay)
  */
 import { getNextSequence, reserveSequence } from '@/models/Counter';
 
@@ -23,6 +24,7 @@ export const ENTITY_PREFIX = {
     timeEntry: 'TE',
     careTask: 'TK',
     invoice: 'INV',
+    payrollRun: 'PR',
 } as const;
 
 export type EntityKind = keyof typeof ENTITY_PREFIX;

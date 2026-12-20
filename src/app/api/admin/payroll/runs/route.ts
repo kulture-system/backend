@@ -1,0 +1,29 @@
+import { NextResponse } from 'next/server';
+import dbConnect from '@/lib/mongoose';
+import { adminEmail, errorResponse, readJson, unauthorized } from '@/lib/adminApi';
+import { createPayrollRun, listPayrollRuns } from '@/lib/billing/payrollService';
+
+export const dynamic = 'force-dynamic';
+
+/** GET /api/admin/payroll/runs → { runs } (totals only) */
+export async function GET() {
+    try {
+        if (!(await adminEmail())) return unauthorized();
+        await dbConnect();
+        return NextResponse.json({ runs: await listPayrollRuns() });
+    } catch (err) {
+        return errorResponse(err, 'Payroll');
+    }
+}
+
+/** POST /api/admin/payroll/runs { from, to } — finalize the pay period and lock its time entries. */
+export async function POST(request: Request) {
+    try {
+        const by = await adminEmail();
+        if (!by) return unauthorized();
+        await dbConnect();
+        return NextResponse.json({ run: await createPayrollRun(await readJson(request), by) }, { status: 201 });
+    } catch (err) {
+        return errorResponse(err, 'Payroll');
+    }
+}
