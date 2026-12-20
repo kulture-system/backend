@@ -6,24 +6,27 @@
  * A standalone shift keeps whatever the request says.
  */
 
-/** Where a task stands. Only `complete` changes behaviour: it cannot be attached to new shifts. */
-export const TASK_STATUSES = ['not_started', 'in_progress', 'on_hold', 'complete'] as const;
+/**
+ * Where a task stands. An admin sets it by hand. Only an `active` task can be
+ * picked for new shifts; shifts already attached keep the task whatever it becomes.
+ */
+export const TASK_STATUSES = ['not_started', 'active', 'on_hold', 'complete'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
     not_started: 'Not started',
-    in_progress: 'In progress',
+    active: 'Active',
     on_hold: 'On hold',
     complete: 'Complete',
 };
 
-/** Can the task still be picked for new shifts? */
-export const isTaskOpen = (status: unknown): boolean => status !== 'complete';
+/** Can the task be picked for new shifts? */
+export const isTaskOpen = (status: unknown): boolean => status === 'active';
 
 /** Perfex task status (1–5) as the app's. Perfex's "Testing" and "Awaiting feedback" have no use here: on hold. */
 export function taskStatusFromPerfex(v: unknown): TaskStatus {
     switch (String(v ?? '').trim()) {
         case '5': return 'complete';
-        case '4': return 'in_progress';
+        case '4': return 'active';
         case '2': case '3': return 'on_hold';
         default: return 'not_started';
     }
@@ -33,9 +36,13 @@ export function taskStatusFromPerfex(v: unknown): TaskStatus {
  * A stored task as the rules read it. Tasks saved before description,
  * instructions and status existed hold `notes` and `active` instead
  * (migration 015 renames them); until that has run they are read as such.
+ * `in_progress` was the name of `active` for a short while.
  */
 export function readTask<T extends Record<string, unknown>>(doc: T): T & { instructions: string; status: TaskStatus } {
-    const status = TASK_STATUSES.includes(doc.status as TaskStatus) ? (doc.status as TaskStatus) : doc.active === false ? 'complete' : 'not_started';
+    const status = TASK_STATUSES.includes(doc.status as TaskStatus) ? (doc.status as TaskStatus)
+        : doc.status === 'in_progress' ? 'active'
+        : doc.status === undefined && doc.active === true ? 'active'
+        : doc.active === false ? 'complete' : 'not_started';
     return { ...doc, instructions: String(doc.instructions ?? doc.notes ?? ''), status };
 }
 
@@ -59,7 +66,10 @@ type Obj = Record<string, unknown>;
 
 /** Why this task cannot be used for a shift of `clientId`, or null if it can. */
 export function taskProblem(task: TaskValues, clientId: string, attaching: boolean, contractId?: string | null): string | null {
-    if (attaching && !isTaskOpen(task.status)) return `Task ${task.taskId} is complete and cannot be used for new shifts.`;
+    if (attaching && !isTaskOpen(task.status)) {
+        const label = TASK_STATUS_LABEL[task.status as TaskStatus] ?? 'not active';
+        return `Task ${task.taskId} is ${label.toLowerCase()}. Set it to Active before using it for new shifts.`;
+    }
     if (task.clientId && task.clientId !== clientId) return `Task ${task.taskId} belongs to a different client.`;
     if (!task.clientId && task.contractId && task.contractId !== contractId) return `Task ${task.taskId} belongs to a different contract.`;
     return null;

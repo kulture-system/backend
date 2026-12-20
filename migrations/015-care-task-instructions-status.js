@@ -3,11 +3,11 @@
  * `instructions`, and `active` becomes `status`.
  *
  * A task now has a description, instructions, a checklist and a status
- * (not_started | in_progress | on_hold | complete). Tasks saved before that
+ * (not_started | active | on_hold | complete). Tasks saved before that
  * hold `notes` and `active`:
  *   notes            → instructions (only where instructions is not set)
  *   active: false    → status 'complete'
- *   active: true     → status 'not_started'
+ *   active: true     → status 'active'
  * and, for a task imported from Perfex, the same rename inside the snapshot
  * kept for reconciling (`perfexRef.snapshot.notes` → `.instructions`), so the
  * next comparison does not show the instructions as changed.
@@ -38,7 +38,7 @@ async function up(_models, opts) {
     const $set = {};
     const $unset = { notes: '', active: '' };
     if (task.instructions === undefined && task.notes !== undefined) $set.instructions = task.notes;
-    if (task.status === undefined) $set.status = task.active === false ? 'complete' : 'not_started';
+    if (task.status === undefined) $set.status = task.active === false ? 'complete' : task.active === true ? 'active' : 'not_started';
     const snapshot = task.perfexRef && task.perfexRef.snapshot;
     if (snapshot && snapshot.notes !== undefined) {
       if (snapshot.instructions === undefined) $set['perfexRef.snapshot.instructions'] = snapshot.notes;

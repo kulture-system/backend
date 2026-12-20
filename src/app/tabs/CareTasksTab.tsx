@@ -28,7 +28,7 @@ interface Form { title: string; owner: string; description: string; checklist: s
 
 const EMPTY: Form = { title: "", owner: "", description: "", checklist: "", instructions: "", billRate: "", payRate: "", billable: "yes", status: "not_started" };
 const STATUS_OPTIONS = TASK_STATUSES.map((s) => ({ value: s, label: TASK_STATUS_LABEL[s] }));
-const STATUS_TONE: Record<TaskStatus, string> = { not_started: "", in_progress: "crm-pill--blue", on_hold: "crm-pill--amber", complete: "crm-pill--green" };
+const STATUS_TONE: Record<TaskStatus, string> = { not_started: "", active: "crm-pill--green", on_hold: "crm-pill--amber", complete: "crm-pill--blue" };
 const dollars = (cents: number | null) => (cents ? (cents / 100).toFixed(2) : "");
 const toCents = (v: string) => (v.trim() === "" ? null : Math.round(parseFloat(v) * 100));
 const rate = (cents: number | null, fallback: string) => (cents ? `$${(cents / 100).toFixed(2)}/hr` : <span className="text-text-muted">{fallback}</span>);
@@ -190,7 +190,7 @@ export function CareTasksTab() {
                                     <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">{rate(t.billRateCents, "Client's rate")}</td>
                                     <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">{rate(t.payRateCents, "Caregiver's rate")}</td>
                                     <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">
-                                        {t.shiftCount === 0 && t.active ? <span className="crm-pill crm-pill--amber" title="This task is open but no shift uses it yet">No shifts</span> : t.shiftCount}
+                                        {t.shiftCount === 0 && t.active ? <span className="crm-pill crm-pill--amber" title="This task is active but no shift uses it yet">No shifts</span> : t.shiftCount}
                                     </td>
                                     <td className="px-5 py-3.5"><span className={cn("crm-pill", STATUS_TONE[t.status])}>{TASK_STATUS_LABEL[t.status] ?? t.status}</span></td>
                                     <td className="whitespace-nowrap px-5 py-3.5 text-right">
@@ -240,7 +240,7 @@ export function CareTasksTab() {
                     <div>
                         <label htmlFor="tk-status" className="crm-label">Status</label>
                         <Select id="tk-status" value={form.status} onChange={(v) => patch({ status: v })} options={STATUS_OPTIONS} />
-                        <p className="crm-hint">A complete task cannot be picked for new shifts.</p>
+                        <p className="crm-hint">Only an Active task can be picked for new shifts. Shifts already using it are kept.</p>
                     </div>
                     <div>
                         <label htmlFor="tk-goals" className="crm-label">Checklist</label>
