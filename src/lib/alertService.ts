@@ -39,6 +39,8 @@ export async function listShiftAlerts(now: Date = new Date()) {
             }, now),
         }))
         .filter((x) => x.alert);
+    const none = Object.fromEntries(ALERT_ORDER.map((k) => [k, 0])) as Record<AlertKind, number>;
+    if (flagged.length === 0) return { alerts: [], counts: none, total: 0, timezone: tz };
 
     const [clients, staff] = await Promise.all([
         Client.find({ clientId: { $in: [...new Set(flagged.map((x) => String(x.s.clientId)))] } }).select('clientId name phone').lean() as unknown as Promise<Obj[]>,

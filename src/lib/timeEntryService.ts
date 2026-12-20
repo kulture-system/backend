@@ -44,6 +44,7 @@ export async function listTimeEntries(f: { from?: string; to?: string; staffId?:
     if (f.status === 'pending') query.approvedAt = null;
 
     const entries = (await TimeEntry.find(query).sort({ startAt: -1 }).limit(1000).lean()) as unknown as Array<TimeEntryDocument & Obj>;
+    if (entries.length === 0) return { timezone: tz, entries: [] };
     const [shifts, clients, staff] = await Promise.all([
         Shift.find({ shiftId: { $in: [...new Set(entries.map((e) => e.shiftId))] } }).select('shiftId title date shiftStart shiftEnd invoiceId').lean() as unknown as Promise<Obj[]>,
         Client.find({ clientId: { $in: [...new Set(entries.map((e) => e.clientId))] } }).select('clientId name').lean() as unknown as Promise<Obj[]>,

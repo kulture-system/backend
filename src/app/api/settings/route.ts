@@ -76,7 +76,9 @@ export async function POST(req: Request) {
         }
 
         await Promise.all(updates);
-        forget('business_timezone'); // read through a short cache elsewhere
+        // Both are read through a short cache elsewhere.
+        forget('business_timezone');
+        forget('overtime_policy');
         return NextResponse.json({ success: true });
     } catch (err: any) {
         return NextResponse.json({ error: err.message }, { status: 500 });

@@ -74,11 +74,14 @@ export async function listTasks(filter: { clientId?: string; active?: boolean } 
             ...(client?.contractId ? [{ clientId: null, contractId: client.contractId }] : []),
         ];
     }
-    const tasks = (await CareTask.find(query).sort({ title: 1 }).lean()) as unknown as Obj[];
-    const counts = (await Shift.aggregate([
-        { $match: { taskId: { $in: tasks.map((t) => t.taskId) }, cancelledAt: null } },
-        { $group: { _id: '$taskId', n: { $sum: 1 } } },
-    ])) as Array<{ _id: string; n: number }>;
+    // The counts do not depend on which tasks come back, so both are asked for at once.
+    const [tasks, counts] = await Promise.all([
+        CareTask.find(query).sort({ title: 1 }).lean() as unknown as Promise<Obj[]>,
+        Shift.aggregate([
+            { $match: { taskId: { $type: 'string' }, cancelledAt: null } },
+            { $group: { _id: '$taskId', n: { $sum: 1 } } },
+        ]) as Promise<Array<{ _id: string; n: number }>>,
+    ]);
     const byTask = new Map(counts.map((c) => [c._id, c.n]));
     // `active`: can it be picked for new shifts (everything but complete).
     return tasks

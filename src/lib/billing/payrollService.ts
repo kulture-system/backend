@@ -55,7 +55,7 @@ async function loadPeriod(from: string, to: string) {
         staffId: { $in: staffIds }, payrollRunId: { $ne: null }, endAt: { $ne: null }, startAt: { $gte: weeksStart, $lt: weeksEnd },
     }).select('staffId startAt endAt').lean()) as unknown as Obj[];
 
-    const [shifts, clients, staff] = await Promise.all([
+    const [shifts, clients, staff] = payable.length === 0 ? [[], [], []] : await Promise.all([
         Shift.find({ shiftId: { $in: [...new Set(payable.map((e) => String(e.shiftId)))] } }).select('shiftId payRateCents').lean() as unknown as Promise<Obj[]>,
         Client.find({ clientId: { $in: [...new Set(payable.map((e) => String(e.clientId)))] } }).select('clientId name').lean() as unknown as Promise<Obj[]>,
         Staff.find({ staffid: { $in: staffIds } }).lean() as unknown as Promise<Obj[]>,

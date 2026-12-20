@@ -91,6 +91,19 @@ const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 const NO_ACCESS: Me = { roleName: "", fullAccess: false, permissions: {} };
 
+const ME_KEY = "crm.me";
+
+/** The role as it was on the last visit in this browser tab, so the menu is right from the first paint; refreshed on load. */
+function readCachedMe(): Me | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(ME_KEY);
+    return raw ? (JSON.parse(raw) as Me) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** May this person open the item? Until their access has loaded, only Overview. */
 function allowed(item: NavItem, me: Me | null) {
   if (item.adminOnly) return !!me?.fullAccess;
@@ -180,7 +193,7 @@ export default function Dashboard() {
   const [activeTab, setActiveTab] = useState<TabOption>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [me, setMe] = useState<Me | null>(null);
+  const [me, setMe] = useState<Me | null>(readCachedMe);
 
   // The signed-in person's role decides which parts of the menu they see. The
   // server checks every request as well; this only keeps dead ends out of the menu.
@@ -188,7 +201,10 @@ export default function Dashboard() {
     if (status !== "authenticated") return;
     fetch("/api/admin/me", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data) => setMe(data ?? NO_ACCESS))
+      .then((data) => {
+        setMe(data ?? NO_ACCESS);
+        try { if (data) sessionStorage.setItem(ME_KEY, JSON.stringify(data)); } catch { /* private mode: no cache, still works */ }
+      })
       .catch(() => setMe(NO_ACCESS));
   }, [status]);
 
@@ -241,7 +257,9 @@ export default function Dashboard() {
 
   // A tab the role cannot open (an old link, a role changed since) falls back to Overview.
   const active = (me ? ALL_ITEMS.find((i) => i.id === activeTab && allowed(i, me)) : ALL_ITEMS.find((i) => i.id === activeTab)) ?? ALL_ITEMS[0];
-  const shownTab = me ? active.id : null;
+  // The tab is drawn straight away, without waiting for the role to load: the
+  // server refuses anything the role does not allow, so waiting only cost time.
+  const shownTab = active.id;
   const group = NAV_GROUPS.find((g) => g.items.includes(active)) ?? NAV_GROUPS[0];
   const select = (tab: TabOption) => { setActiveTab(tab); setMobileMenuOpen(false); };
   const nav = <SidebarNav activeTab={active.id} onSelect={select} userName={session?.user?.name} userEmail={session?.user?.email} me={me} />;

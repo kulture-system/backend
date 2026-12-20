@@ -10,6 +10,7 @@
  * clocks out late has still worked them) and points them out.
  */
 import Settings from '@/models/Settings';
+import { memo } from '@/lib/memo';
 
 export const OVERTIME_ALLOWED_KEY = 'overtime_allowed';
 export const OVERTIME_MULTIPLIER_KEY = 'overtime_multiplier';
@@ -26,7 +27,12 @@ export function parseMultiplier(v: unknown): number | null {
     return Number.isFinite(n) && n >= 1 && n <= 3 ? Math.round(n * 100) / 100 : null;
 }
 
-export async function getOvertimePolicy(): Promise<OvertimePolicy> {
+/** The policy; read from the database at most once a minute (saving Settings clears it). */
+export function getOvertimePolicy(): Promise<OvertimePolicy> {
+    return memo('overtime_policy', 60_000, loadOvertimePolicy);
+}
+
+async function loadOvertimePolicy(): Promise<OvertimePolicy> {
     const docs = await Settings.find({ key: { $in: [OVERTIME_ALLOWED_KEY, OVERTIME_MULTIPLIER_KEY] } }).lean<Array<{ key: string; value?: string }>>();
     const value = (key: string) => docs.find((d) => d.key === key)?.value;
     return {
