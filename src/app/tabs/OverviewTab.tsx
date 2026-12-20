@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Activity,
   AlertTriangle,
   Briefcase,
   Building2,
@@ -49,22 +48,6 @@ export function OverviewTab() {
 
   return (
     <div className="space-y-6 animate-fade-up">
-      <section className="crm-panel p-5 md:p-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-500">Executive Snapshot</p>
-            <h2 className="mt-2 text-2xl md:text-3xl font-black tracking-tight text-text-primary">Operations Overview</h2>
-            <p className="mt-2 text-sm text-text-secondary max-w-2xl">
-              Daily visibility into staffing readiness, client activity, delivery pace, and open workload.
-            </p>
-          </div>
-          <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-500">
-            <Activity className="h-4 w-4" />
-            Live Data Sync
-          </div>
-        </div>
-      </section>
-
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <article className="crm-panel p-5">
           <p className="text-xs font-semibold text-text-muted">Staff Readiness</p>

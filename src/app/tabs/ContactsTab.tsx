@@ -34,7 +34,7 @@ export function ContactsTab() {
             {contactList.map((contact) => (
                 <div 
                     key={contact.id} 
-                    className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] p-5 rounded-2xl border border-white/[0.06] hover:border-cyan-500/30 transition-all shadow-md flex items-start gap-4 group"
+                    className="crm-card p-5 rounded-2xl hover:border-cyan-500/30 transition-all shadow-md flex items-start gap-4 group"
                 >
                     <div className="bg-cyan-500/10 border border-cyan-500/20 p-2.5 rounded-xl text-cyan-400 shrink-0 group-hover:bg-cyan-500 group-hover:text-white transition-all">
                         <UsersRound className="h-5 w-5" />

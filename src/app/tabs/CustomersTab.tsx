@@ -43,7 +43,7 @@ export function CustomersTab() {
             </div>
 
             {/* Table */}
-            <div className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] rounded-2xl border border-white/[0.06] overflow-hidden shadow-lg">
+            <div className="crm-card rounded-2xl overflow-hidden shadow-lg">
                 <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-sm">
                         <thead>

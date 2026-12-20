@@ -1316,7 +1316,7 @@ export function JobsTab() {
                 </div>
             ) : subTab === 'positions' ? (
                 /* Positions Paginated Table View */
-                <div className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] rounded-2xl border border-white/[0.06] overflow-hidden shadow-lg">
+                <div className="crm-card rounded-2xl overflow-hidden shadow-lg">
                     <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse text-sm">
                             <thead>
@@ -1474,7 +1474,7 @@ export function JobsTab() {
                         forms.map(form => (
                             <div 
                                 key={form._id}
-                                className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] border border-white/[0.06] rounded-2xl p-5 hover:border-cyan-500/30 transition-all flex flex-col justify-between group shadow-sm"
+                                className="crm-card rounded-2xl p-5 hover:border-cyan-500/30 transition-all flex flex-col justify-between group shadow-sm"
                             >
                                 <div className="space-y-3">
                                     <div className="flex justify-between items-start">
@@ -1534,7 +1534,7 @@ export function JobsTab() {
                 </div>
             ) : (
                 /* Applications View */
-                <div className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] rounded-2xl border border-white/[0.06] overflow-hidden shadow-lg">
+                <div className="crm-card rounded-2xl overflow-hidden shadow-lg">
                     <div className="overflow-x-auto">
                         <table className="w-full text-left border-collapse text-sm">
                             <thead>

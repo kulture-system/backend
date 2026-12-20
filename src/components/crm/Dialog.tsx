@@ -17,8 +17,7 @@ interface Props {
 }
 
 /**
- * Modal dialog in the ambient-depth language: blurred dark backdrop, elevated
- * glass panel, quick fade-up. Closes on Escape or backdrop click, moves focus
+ * Modal dialog: dimmed backdrop, bordered panel, quick fade-up. Closes on Escape or backdrop click, moves focus
  * into the panel on open and returns it to the trigger on close.
  */
 export function Dialog({ open, title, description, onClose, busy = false, size = "md", children, footer }: Props) {
@@ -42,7 +41,7 @@ export function Dialog({ open, title, description, onClose, busy = false, size =
     if (!open) return null;
     return (
         <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-md sm:items-center sm:p-4"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(16,24,40,0.55)] p-0 sm:items-center sm:p-4"
             onClick={busy ? undefined : onClose}
         >
             <div
@@ -53,8 +52,8 @@ export function Dialog({ open, title, description, onClose, busy = false, size =
                 tabIndex={-1}
                 onClick={(e) => e.stopPropagation()}
                 className={cn(
-                    "ad-enter flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-surface-modal outline-none sm:rounded-2xl",
-                    "shadow-[0_0_0_1px_var(--ad-border-hover),0_24px_80px_rgba(0,0,0,0.55),0_0_120px_rgb(var(--accent)/0.08)]",
+                    "crm-enter flex max-h-[92vh] w-full flex-col rounded-t-xl bg-surface-modal outline-none sm:rounded-xl",
+                    "border border-[var(--crm-border)] shadow-[var(--crm-shadow-lg)]",
                     size === "lg" ? "sm:max-w-3xl" : "sm:max-w-xl",
                 )}
             >
@@ -63,7 +62,7 @@ export function Dialog({ open, title, description, onClose, busy = false, size =
                         <h2 id={titleId} className="text-base font-semibold tracking-tight text-text-primary">{title}</h2>
                         {description && <p className="mt-0.5 text-xs text-text-muted">{description}</p>}
                     </div>
-                    <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="ad-btn ad-btn-ghost -mr-2 px-2">
+                    <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="crm-btn crm-btn-ghost -mr-2 px-2">
                         <X className="h-4 w-4" />
                     </button>
                 </div>

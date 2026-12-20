@@ -144,7 +144,7 @@ export function TimesheetsTab() {
                 </div>
             </div>
 
-            <div className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] rounded-2xl border border-white/[0.06] shadow-lg overflow-hidden relative">
+            <div className="crm-card rounded-2xl shadow-lg overflow-hidden relative">
                 {isFetchingSheets && (
                     <div className="absolute inset-0 bg-black/40 backdrop-blur-sm z-10 flex items-center justify-center pointer-events-none">
                         <Loader2 className="h-8 w-8 text-cyan-500 animate-spin" />

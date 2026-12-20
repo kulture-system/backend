@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarPlus, ChevronLeft, ChevronRight, Loader2, Repeat } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { SpotlightCard } from "@/components/ambient/SpotlightCard";
-import { Dialog } from "@/components/ambient/Dialog";
+import { Dialog } from "@/components/crm/Dialog";
 import { addDays, toZonedParts, weekStartOf, zonedDateKey } from "@/lib/scheduling/time";
 
 /**
@@ -44,13 +43,24 @@ const WEEKLY_LIMIT = 40;
 
 // Status is never colour alone: every pill carries its text label.
 const STATUS_STYLE: Record<Status, string> = {
-    unassigned: "text-amber-500 shadow-[inset_0_0_0_1px_rgba(245,158,11,0.35)]",
-    scheduled: "",
-    in_progress: "ad-pill--accent",
-    missed: "text-rose-400 shadow-[inset_0_0_0_1px_rgba(251,113,133,0.35)]",
-    complete: "text-emerald-500 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.35)]",
-    verified: "text-emerald-500 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.35)]",
+    unassigned: "crm-pill--amber",
+    scheduled: "crm-pill--blue",
+    in_progress: "crm-pill--blue",
+    missed: "crm-pill--red",
+    complete: "crm-pill--green",
+    verified: "crm-pill--green",
     cancelled: "line-through opacity-60",
+};
+
+// A coloured left edge lets a week be scanned by status; the pill names it.
+const STATUS_EDGE: Record<Status, string> = {
+    unassigned: "border-l-[var(--crm-amber)]",
+    scheduled: "border-l-[var(--crm-primary)]",
+    in_progress: "border-l-[var(--crm-primary)]",
+    missed: "border-l-[var(--crm-red)]",
+    complete: "border-l-[var(--crm-green)]",
+    verified: "border-l-[var(--crm-green)]",
+    cancelled: "border-l-[var(--crm-border-strong)]",
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -230,30 +240,30 @@ export function ScheduleTab() {
         <div className="space-y-5">
             {/* Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                    <button type="button" className="ad-btn ad-btn-secondary px-2" aria-label="Previous week" onClick={() => setWeekStart(addDays(weekStart, -7))}>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <button type="button" className="crm-btn crm-btn-secondary px-2" aria-label="Previous week" onClick={() => setWeekStart(addDays(weekStart, -7))}>
                         <ChevronLeft className="h-4 w-4" />
                     </button>
-                    <button type="button" className="ad-btn ad-btn-secondary" onClick={() => setWeekStart(weekStartOf(today))}>This week</button>
-                    <button type="button" className="ad-btn ad-btn-secondary px-2" aria-label="Next week" onClick={() => setWeekStart(addDays(weekStart, 7))}>
+                    <button type="button" className="crm-btn crm-btn-secondary" onClick={() => setWeekStart(weekStartOf(today))}>This week</button>
+                    <button type="button" className="crm-btn crm-btn-secondary px-2" aria-label="Next week" onClick={() => setWeekStart(addDays(weekStart, 7))}>
                         <ChevronRight className="h-4 w-4" />
                     </button>
-                    <h2 className="ad-heading ml-2 text-lg font-semibold tracking-tight" aria-live="polite">
+                    <h2 className="ml-2 text-base font-semibold" aria-live="polite">
                         {dayLabel(days[0])} – {dayLabel(days[6])}, {days[6].slice(0, 4)}
                     </h2>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    <select aria-label="Filter by client" className="ad-input w-auto" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)}>
+                    <select aria-label="Filter by client" className="crm-input w-auto" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)}>
                         <option value="">All clients</option>
                         {clients.map((c) => <option key={c.clientId} value={c.clientId}>{c.name}</option>)}
                     </select>
-                    <select aria-label="Filter by caregiver" className="ad-input w-auto" value={caregiverFilter} onChange={(e) => setCaregiverFilter(e.target.value)}>
+                    <select aria-label="Filter by caregiver" className="crm-input w-auto" value={caregiverFilter} onChange={(e) => setCaregiverFilter(e.target.value)}>
                         <option value="">All caregivers</option>
                         {activeStaff.map((s) => <option key={s.staffid} value={String(s.staffid)}>{nameOf(String(s.staffid))}</option>)}
                     </select>
                     <button
                         type="button"
-                        className="ad-btn ad-btn-primary"
+                        className="crm-btn crm-btn-primary"
                         disabled={clients.length === 0}
                         title={clients.length === 0 ? "Add or import a client first (Clients tab)" : undefined}
                         onClick={() => openNew(days.includes(today) ? today : days[0])}
@@ -265,8 +275,8 @@ export function ScheduleTab() {
 
             {/* Week at a glance: one wide panel, three narrow ones */}
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-                <SpotlightCard className="col-span-2 p-5 lg:col-span-3">
-                    <p className="ad-eyebrow">Caregiver hours this week</p>
+                <div className="crm-card col-span-2 p-5 lg:col-span-3">
+                    <p className="crm-eyebrow">Caregiver hours this week</p>
                     {stats.caregivers.length === 0 ? (
                         <p className="mt-3 text-sm text-text-muted">No one is scheduled this week yet.</p>
                     ) : (
@@ -274,13 +284,13 @@ export function ScheduleTab() {
                             {stats.caregivers.slice(0, 5).map(([id, h]) => (
                                 <li key={id} className="flex items-center gap-3 text-sm">
                                     <span className="w-28 shrink-0 truncate text-text-secondary sm:w-36">{nameOf(id)}</span>
-                                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--ad-surface-hover)]" aria-hidden="true">
+                                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--crm-hover)]" aria-hidden="true">
                                         <span
-                                            className={cn("block h-full rounded-full", h > WEEKLY_LIMIT ? "bg-rose-400" : "bg-[rgb(var(--accent))]")}
+                                            className={cn("block h-full rounded-full", h > WEEKLY_LIMIT ? "bg-[var(--crm-red)]" : "bg-[var(--crm-primary)]")}
                                             style={{ width: `${Math.min(100, (h / WEEKLY_LIMIT) * 100)}%` }}
                                         />
                                     </span>
-                                    <span className={cn("w-32 shrink-0 whitespace-nowrap text-right tabular-nums", h > WEEKLY_LIMIT ? "font-semibold text-rose-400" : "text-text-primary")}>
+                                    <span className={cn("w-32 shrink-0 whitespace-nowrap text-right tabular-nums", h > WEEKLY_LIMIT ? "font-semibold text-[var(--crm-red)]" : "text-text-primary")}>
                                         {h.toFixed(1)} h{h > WEEKLY_LIMIT ? " · over 40" : ""}
                                     </span>
                                 </li>
@@ -288,24 +298,24 @@ export function ScheduleTab() {
                             {stats.caregivers.length > 5 && <li className="text-xs text-text-muted">+ {stats.caregivers.length - 5} more</li>}
                         </ul>
                     )}
-                </SpotlightCard>
+                </div>
                 <Stat label="Scheduled hours" value={stats.hours.toFixed(1)} sub={`${live.length} shift${live.length === 1 ? "" : "s"}`} />
                 <Stat label="Unassigned" value={String(stats.unassigned)} sub={stats.unassigned ? "need a caregiver" : "all covered"} warn={stats.unassigned > 0} />
                 <Stat className="col-span-2 lg:col-span-1" label="Needs attention" value={String(stats.attention.length)} sub="missed, late or not clocked in" warn={stats.attention.length > 0} />
             </div>
 
-            {error && <p role="alert" className="ad-card p-4 text-sm text-rose-400">{error}</p>}
+            {error && <p role="alert" className="crm-card p-4 text-sm text-[var(--crm-red)]">{error}</p>}
             {loading ? (
                 <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-brand-primary" /></div>
             ) : (
-                <div className="ad-card overflow-x-auto">
-                    <div className="grid grid-cols-1 divide-y divide-[var(--ad-border)] md:min-w-[980px] md:grid-cols-7 md:divide-x md:divide-y-0">
+                <div className="crm-card overflow-hidden overflow-x-auto">
+                    <div className="grid grid-cols-1 divide-y divide-[var(--crm-border)] md:min-w-[980px] md:grid-cols-7 md:divide-x md:divide-y-0">
                         {days.map((d, i) => {
                             const list = visible.filter((s) => s.date === d).sort((a, b) => a.shiftStart.localeCompare(b.shiftStart));
                             return (
                                 <section key={d} aria-label={`${DAY_NAMES[i]} ${dayLabel(d)}`} className="flex flex-col md:min-h-[320px]">
-                                    <header className={cn("flex items-baseline justify-between border-b border-[var(--ad-border)] px-3 py-2.5", d === today && "bg-[rgb(var(--accent)/0.08)]")}>
-                                        <span className="ad-eyebrow">{DAY_NAMES[i]}{d === today ? " · today" : ""}</span>
+                                    <header className={cn("flex items-baseline justify-between border-b border-[var(--crm-border)] px-3 py-2.5", d === today ? "bg-[var(--crm-primary-soft)]" : "bg-[var(--crm-subtle)]")}>
+                                        <span className="crm-eyebrow">{DAY_NAMES[i]}{d === today ? " · today" : ""}</span>
                                         <span className={cn("text-sm font-semibold tabular-nums", d === today ? "text-brand-primary" : "text-text-primary")}>{Number(d.slice(8))}</span>
                                     </header>
                                     <div className="flex-1 space-y-2 p-2">
@@ -315,8 +325,8 @@ export function ScheduleTab() {
                                                 type="button"
                                                 onClick={() => openEdit(s)}
                                                 className={cn(
-                                                    "ad-focus block w-full rounded-lg p-2.5 text-left transition-[background-color,box-shadow,transform] duration-200 ease-[var(--ad-ease)]",
-                                                    "bg-[var(--ad-surface-hover)] shadow-[inset_0_0_0_1px_var(--ad-border)] hover:-translate-y-0.5 hover:shadow-[inset_0_0_0_1px_var(--ad-border-hover),0_8px_24px_rgba(0,0,0,0.25)]",
+                                                    "crm-focus block w-full rounded-lg p-2.5 text-left transition-[border-color,box-shadow] duration-150",
+                                                    "border border-[var(--crm-border)] border-l-[3px] bg-surface-card shadow-[var(--crm-shadow-sm)] hover:border-[var(--crm-border-strong)] hover:shadow-[var(--crm-shadow-md)]", STATUS_EDGE[s.status],
                                                     s.status === "cancelled" && "opacity-60",
                                                 )}
                                             >
@@ -329,9 +339,9 @@ export function ScheduleTab() {
                                                     {s.caregiverIds.length ? s.caregiverIds.map(nameOf).join(", ") : "No caregiver"}
                                                 </span>
                                                 <span className="mt-2 flex flex-wrap gap-1">
-                                                    <span className={cn("ad-pill", STATUS_STYLE[s.status])}>{s.statusLabel}</span>
-                                                    {(s.lateIn || s.lateOut) && <span className="ad-pill text-amber-500">Late</span>}
-                                                    {s.overdueClockIn && <span className="ad-pill text-rose-400">Not clocked in</span>}
+                                                    <span className={cn("crm-pill", STATUS_STYLE[s.status])}>{s.statusLabel}</span>
+                                                    {(s.lateIn || s.lateOut) && <span className="crm-pill crm-pill--amber">Late</span>}
+                                                    {s.overdueClockIn && <span className="crm-pill crm-pill--red">Not clocked in</span>}
                                                 </span>
                                             </button>
                                         ))}
@@ -340,7 +350,7 @@ export function ScheduleTab() {
                                             disabled={clients.length === 0}
                                             onClick={() => openNew(d)}
                                             aria-label={`Add shift on ${DAY_NAMES[i]} ${dayLabel(d)}`}
-                                            className="ad-btn ad-btn-ghost w-full justify-center py-1.5 text-xs text-text-muted"
+                                            className="crm-btn crm-btn-ghost w-full justify-center py-1.5 text-xs text-text-muted"
                                         >
                                             + Add
                                         </button>
@@ -367,19 +377,19 @@ export function ScheduleTab() {
                             {current && !current.locked && (
                                 <div className="mr-auto flex flex-wrap gap-2">
                                     {current.status === "cancelled"
-                                        ? <button type="button" className="ad-btn ad-btn-secondary" disabled={saving} onClick={() => act("restore")}>Restore shift</button>
-                                        : !started && <button type="button" className="ad-btn ad-btn-danger" disabled={saving} onClick={() => act("cancel")}>Cancel shift</button>}
-                                    {current.status === "complete" && <button type="button" className="ad-btn ad-btn-secondary" disabled={saving} onClick={() => act("verify")}>Mark verified</button>}
-                                    {current.status === "verified" && <button type="button" className="ad-btn ad-btn-secondary" disabled={saving} onClick={() => act("unverify")}>Undo verified</button>}
+                                        ? <button type="button" className="crm-btn crm-btn-secondary" disabled={saving} onClick={() => act("restore")}>Restore shift</button>
+                                        : !started && <button type="button" className="crm-btn crm-btn-danger" disabled={saving} onClick={() => act("cancel")}>Cancel shift</button>}
+                                    {current.status === "complete" && <button type="button" className="crm-btn crm-btn-secondary" disabled={saving} onClick={() => act("verify")}>Mark verified</button>}
+                                    {current.status === "verified" && <button type="button" className="crm-btn crm-btn-secondary" disabled={saving} onClick={() => act("unverify")}>Undo verified</button>}
                                 </div>
                             )}
-                            <button type="button" className="ad-btn ad-btn-ghost" onClick={close} disabled={saving}>Close</button>
+                            <button type="button" className="crm-btn crm-btn-ghost" onClick={close} disabled={saving}>Close</button>
                             {!readOnly && (issues ? (
-                                <button type="button" className="ad-btn ad-btn-primary" disabled={saving} onClick={() => save(true)}>
+                                <button type="button" className="crm-btn crm-btn-primary" disabled={saving} onClick={() => save(true)}>
                                     {saving && <Loader2 className="h-4 w-4 animate-spin" />} Schedule anyway
                                 </button>
                             ) : (
-                                <button type="button" className="ad-btn ad-btn-primary" disabled={saving || !canSave} onClick={() => save()}>
+                                <button type="button" className="crm-btn crm-btn-primary" disabled={saving || !canSave} onClick={() => save()}>
                                     {saving && <Loader2 className="h-4 w-4 animate-spin" />} {current ? "Save changes" : form.repeat ? "Create recurring shift" : "Create shift"}
                                 </button>
                             ))}
@@ -392,66 +402,66 @@ export function ScheduleTab() {
 
                         {current?.seriesId && !readOnly && (
                             <div className="sm:col-span-6">
-                                <span className="ad-field-label">Apply changes to</span>
+                                <span className="crm-label">Apply changes to</span>
                                 <div className="flex flex-wrap gap-2">
                                     {([["one", "This shift only"], ["following", "This and following shifts"]] as const).map(([v, label]) => (
                                         <button key={v} type="button" aria-pressed={form.scope === v} onClick={() => patch({ scope: v })}
-                                            className={cn("ad-btn", form.scope === v ? "ad-btn-secondary text-brand-primary" : "ad-btn-ghost")}>{label}</button>
+                                            className={cn("crm-btn", form.scope === v ? "crm-btn-secondary border-[var(--crm-primary)] text-brand-primary" : "crm-btn-secondary")}>{label}</button>
                                     ))}
                                 </div>
                             </div>
                         )}
 
                         <div className="sm:col-span-6">
-                            <label htmlFor="sf-client" className="ad-field-label">Client</label>
-                            <select id="sf-client" className="ad-input" value={form.clientId} onChange={(e) => patch({ clientId: e.target.value })}>
+                            <label htmlFor="sf-client" className="crm-label">Client</label>
+                            <select id="sf-client" className="crm-input" value={form.clientId} onChange={(e) => patch({ clientId: e.target.value })}>
                                 {clients.map((c) => <option key={c.clientId} value={c.clientId}>{c.name}</option>)}
                             </select>
                         </div>
                         <div className="sm:col-span-2">
-                            <label htmlFor="sf-date" className="ad-field-label">{form.repeat ? "Starts on" : "Date"}</label>
-                            <input id="sf-date" type="date" className="ad-input" value={form.date} disabled={started || form.scope === "following"} onChange={(e) => patch({ date: e.target.value })} />
+                            <label htmlFor="sf-date" className="crm-label">{form.repeat ? "Starts on" : "Date"}</label>
+                            <input id="sf-date" type="date" className="crm-input" value={form.date} disabled={started || form.scope === "following"} onChange={(e) => patch({ date: e.target.value })} />
                         </div>
                         <div className="sm:col-span-2">
-                            <label htmlFor="sf-start" className="ad-field-label">Start</label>
-                            <input id="sf-start" type="time" className="ad-input" value={form.startTime} disabled={started} onChange={(e) => patch({ startTime: e.target.value })} />
+                            <label htmlFor="sf-start" className="crm-label">Start</label>
+                            <input id="sf-start" type="time" className="crm-input" value={form.startTime} disabled={started} onChange={(e) => patch({ startTime: e.target.value })} />
                         </div>
                         <div className="sm:col-span-2">
-                            <label htmlFor="sf-end" className="ad-field-label">End</label>
-                            <input id="sf-end" type="time" className="ad-input" value={form.endTime} disabled={started} onChange={(e) => patch({ endTime: e.target.value })} />
+                            <label htmlFor="sf-end" className="crm-label">End</label>
+                            <input id="sf-end" type="time" className="crm-input" value={form.endTime} disabled={started} onChange={(e) => patch({ endTime: e.target.value })} />
                             {form.endTime && form.startTime && form.endTime <= form.startTime && <p className="mt-1 text-xs text-text-muted">Ends the next day.</p>}
                         </div>
 
                         {editing === "new" && (
                             <div className="sm:col-span-6">
                                 <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-text-primary">
-                                    <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]" checked={form.repeat} onChange={(e) => patch({ repeat: e.target.checked })} />
+                                    <input type="checkbox" className="h-4 w-4 accent-[var(--crm-primary)]" checked={form.repeat} onChange={(e) => patch({ repeat: e.target.checked })} />
                                     <Repeat className="h-4 w-4 text-text-muted" aria-hidden="true" /> Repeat weekly
                                 </label>
                                 {form.repeat && (
-                                    <div className="mt-3 grid grid-cols-1 gap-4 rounded-xl p-3 shadow-[inset_0_0_0_1px_var(--ad-border)] sm:grid-cols-6">
+                                    <div className="mt-3 grid grid-cols-1 gap-4 rounded-lg border border-[var(--crm-border)] bg-[var(--crm-subtle)] p-3 sm:grid-cols-6">
                                         <div className="sm:col-span-6">
-                                            <span className="ad-field-label">On these days</span>
+                                            <span className="crm-label">On these days</span>
                                             <div className="flex flex-wrap gap-1.5">
                                                 {DAY_NAMES.map((n, i) => {
                                                     const on = form.weekdays.includes(i);
                                                     return (
                                                         <button key={n} type="button" aria-pressed={on}
                                                             onClick={() => patch({ weekdays: on ? form.weekdays.filter((x) => x !== i) : [...form.weekdays, i].sort() })}
-                                                            className={cn("ad-btn px-3 py-1.5", on ? "ad-btn-primary" : "ad-btn-secondary")}>{n}</button>
+                                                            className={cn("crm-btn px-3 py-1.5", on ? "crm-btn-primary" : "crm-btn-secondary")}>{n}</button>
                                                     );
                                                 })}
                                             </div>
                                         </div>
                                         <div className="sm:col-span-3">
-                                            <label htmlFor="sf-interval" className="ad-field-label">Every</label>
-                                            <select id="sf-interval" className="ad-input" value={form.intervalWeeks} onChange={(e) => patch({ intervalWeeks: e.target.value })}>
+                                            <label htmlFor="sf-interval" className="crm-label">Every</label>
+                                            <select id="sf-interval" className="crm-input" value={form.intervalWeeks} onChange={(e) => patch({ intervalWeeks: e.target.value })}>
                                                 <option value="1">Week</option><option value="2">2 weeks</option><option value="3">3 weeks</option><option value="4">4 weeks</option>
                                             </select>
                                         </div>
                                         <div className="sm:col-span-3">
-                                            <label htmlFor="sf-until" className="ad-field-label">Until (optional)</label>
-                                            <input id="sf-until" type="date" className="ad-input" value={form.endDate} min={form.date} onChange={(e) => patch({ endDate: e.target.value })} />
+                                            <label htmlFor="sf-until" className="crm-label">Until (optional)</label>
+                                            <input id="sf-until" type="date" className="crm-input" value={form.endDate} min={form.date} onChange={(e) => patch({ endDate: e.target.value })} />
                                         </div>
                                     </div>
                                 )}
@@ -462,30 +472,30 @@ export function ScheduleTab() {
                         <StaffPicker label="Followers (notified, not scheduled)" staff={activeStaff} nameOf={nameOf} selected={form.followerIds} onToggle={(id) => toggleId("followerIds", id)} />
 
                         <div className="sm:col-span-6">
-                            <label htmlFor="sf-title" className="ad-field-label">Title (optional)</label>
-                            <input id="sf-title" className="ad-input" value={form.title} onChange={(e) => patch({ title: e.target.value })} />
+                            <label htmlFor="sf-title" className="crm-label">Title (optional)</label>
+                            <input id="sf-title" className="crm-input" value={form.title} onChange={(e) => patch({ title: e.target.value })} />
                         </div>
                         <div className="sm:col-span-3">
-                            <label htmlFor="sf-check" className="ad-field-label">Daily goals / tasks, one per line</label>
-                            <textarea id="sf-check" rows={4} className="ad-input" value={form.checklist} onChange={(e) => patch({ checklist: e.target.value })} />
+                            <label htmlFor="sf-check" className="crm-label">Daily goals / tasks, one per line</label>
+                            <textarea id="sf-check" rows={4} className="crm-input" value={form.checklist} onChange={(e) => patch({ checklist: e.target.value })} />
                         </div>
                         <div className="sm:col-span-3">
-                            <label htmlFor="sf-notes" className="ad-field-label">Notes</label>
-                            <textarea id="sf-notes" rows={4} className="ad-input" value={form.notes} onChange={(e) => patch({ notes: e.target.value })} />
+                            <label htmlFor="sf-notes" className="crm-label">Notes</label>
+                            <textarea id="sf-notes" rows={4} className="crm-input" value={form.notes} onChange={(e) => patch({ notes: e.target.value })} />
                         </div>
                         <div className="sm:col-span-3">
-                            <label htmlFor="sf-bill" className="ad-field-label">Bill rate ($/h) — blank uses the client&apos;s rate</label>
-                            <input id="sf-bill" type="number" min="0" step="0.01" className="ad-input" value={form.billRate} onChange={(e) => patch({ billRate: e.target.value })} />
+                            <label htmlFor="sf-bill" className="crm-label">Bill rate ($/h) — blank uses the client&apos;s rate</label>
+                            <input id="sf-bill" type="number" min="0" step="0.01" className="crm-input" value={form.billRate} onChange={(e) => patch({ billRate: e.target.value })} />
                         </div>
                         <div className="sm:col-span-3">
-                            <label htmlFor="sf-pay" className="ad-field-label">Pay rate ($/h) — blank uses the caregiver&apos;s rate</label>
-                            <input id="sf-pay" type="number" min="0" step="0.01" className="ad-input" value={form.payRate} onChange={(e) => patch({ payRate: e.target.value })} />
+                            <label htmlFor="sf-pay" className="crm-label">Pay rate ($/h) — blank uses the caregiver&apos;s rate</label>
+                            <input id="sf-pay" type="number" min="0" step="0.01" className="crm-input" value={form.payRate} onChange={(e) => patch({ payRate: e.target.value })} />
                         </div>
                     </fieldset>
 
                     {issues && (
-                        <div role="alert" className="mt-4 rounded-xl p-4 text-sm shadow-[inset_0_0_0_1px_rgba(245,158,11,0.4)]">
-                            <p className="flex items-center gap-2 font-semibold text-amber-500"><AlertTriangle className="h-4 w-4" /> Check before scheduling</p>
+                        <div role="alert" className="mt-4 rounded-lg border border-[color-mix(in_oklab,var(--crm-amber)_35%,transparent)] bg-[var(--crm-amber-soft)] p-4 text-sm">
+                            <p className="flex items-center gap-2 font-semibold text-[var(--crm-amber)]"><AlertTriangle className="h-4 w-4" /> Check before scheduling</p>
                             <ul className="mt-2 list-disc space-y-1 pl-5 text-text-secondary">
                                 {issues.overtime.map((o) => (
                                     <li key={`o${o.caregiverId}${o.week}`}>
@@ -501,7 +511,7 @@ export function ScheduleTab() {
                             <p className="mt-2 text-text-muted">Change the shift, or choose “Schedule anyway”.</p>
                         </div>
                     )}
-                    {formError && <p role="alert" className="mt-4 text-sm text-rose-400">{formError}</p>}
+                    {formError && <p role="alert" className="mt-4 text-sm text-[var(--crm-red)]">{formError}</p>}
                 </Dialog>
             )}
         </div>
@@ -510,11 +520,11 @@ export function ScheduleTab() {
 
 function Stat({ label, value, sub, warn = false, className }: { label: string; value: string; sub: string; warn?: boolean; className?: string }) {
     return (
-        <SpotlightCard className={cn("p-5", className)}>
-            <p className="ad-eyebrow">{label}</p>
-            <p className={cn("mt-2 text-3xl font-semibold tracking-tight tabular-nums", warn ? "text-amber-500" : "ad-heading")}>{value}</p>
+        <div className={cn("crm-card p-5", className)}>
+            <p className="crm-eyebrow">{label}</p>
+            <p className={cn("mt-2 text-2xl font-semibold tracking-tight tabular-nums", warn ? "text-[var(--crm-amber)]" : "text-text-primary")}>{value}</p>
             <p className="mt-1 text-xs text-text-muted">{sub}</p>
-        </SpotlightCard>
+        </div>
     );
 }
 
@@ -525,12 +535,12 @@ function StaffPicker({ label, staff, nameOf, selected, onToggle, empty }: {
     const ids = Array.from(new Set([...staff.map((s) => String(s.staffid)), ...selected]));
     return (
         <div className="sm:col-span-3">
-            <span className="ad-field-label">{label}</span>
-            <div className="max-h-36 space-y-0.5 overflow-y-auto rounded-lg p-1.5 shadow-[inset_0_0_0_1px_var(--ad-border)]">
+            <span className="crm-label">{label}</span>
+            <div className="max-h-36 space-y-0.5 overflow-y-auto rounded-lg border border-[var(--border-input)] bg-bg-input p-1.5">
                 {ids.length === 0 && <p className="px-2 py-1 text-xs text-text-muted">No active staff.</p>}
                 {ids.map((id) => (
-                    <label key={id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm text-text-primary hover:bg-[var(--ad-surface-hover)]">
-                        <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]" checked={selected.includes(id)} onChange={() => onToggle(id)} />
+                    <label key={id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm text-text-primary hover:bg-[var(--crm-hover)]">
+                        <input type="checkbox" className="h-4 w-4 accent-[var(--crm-primary)]" checked={selected.includes(id)} onChange={() => onToggle(id)} />
                         <span className="truncate">{nameOf(id)}</span>
                     </label>
                 ))}

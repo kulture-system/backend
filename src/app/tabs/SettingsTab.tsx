@@ -231,7 +231,7 @@ export function SettingsTab() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Sync Schedule Card */}
-                <div className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-4">
+                <div className="crm-card border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-4">
                     <h3 className="font-bold text-sm text-text-primary flex items-center gap-2">
                         <Clock className="h-4.5 w-4.5 text-cyan-500" /> Synchronization Scheduler
                     </h3>
@@ -334,7 +334,7 @@ export function SettingsTab() {
                 </div>
 
                 {/* Operations & Control Card */}
-                <div className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-5">
+                <div className="crm-card border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-5">
                     <h3 className="font-bold text-sm text-text-primary flex items-center gap-2">
                         <Sliders className="h-4.5 w-4.5 text-cyan-500" /> Sync Control Panel
                     </h3>
@@ -392,7 +392,7 @@ export function SettingsTab() {
                 </div>
 
                 {/* Data Ownership Card */}
-                <div className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-4 md:col-span-2">
+                <div className="crm-card border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-4 md:col-span-2">
                     <h3 className="font-bold text-sm text-text-primary flex items-center gap-2">
                         <Database className="h-4.5 w-4.5 text-cyan-500" /> Data Ownership
                     </h3>
@@ -446,7 +446,7 @@ export function SettingsTab() {
                 </div>
 
                 {/* Notification Preferences Card */}
-                <div className="bg-gradient-to-b from-white/[0.04] to-white/[0.01] border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-4 md:col-span-2">
+                <div className="crm-card border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-4 md:col-span-2">
                     <h3 className="font-bold text-sm text-text-primary flex items-center gap-2">
                         <Bell className="h-4.5 w-4.5 text-cyan-500" /> Email Notifications
                     </h3>
