@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   LogOut, Users, UsersRound, Building2, ClipboardList, Briefcase, Settings,
   Menu, X, Sun, Moon, Loader2, LayoutDashboard, ShieldCheck, UserCheck, ChevronRight,
-  CalendarDays, HeartHandshake, FolderKanban, ListChecks, type LucideIcon,
+  CalendarDays, HeartHandshake, FolderKanban, ListChecks, Clock, type LucideIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/crm/PageHeader";
 import { ScheduleTab } from "../tabs/ScheduleTab";
 import { ClientsTab } from "../tabs/ClientsTab";
 import { CareTasksTab } from "../tabs/CareTasksTab";
+import { TimeEntriesTab } from "../tabs/TimeEntriesTab";
 import { StaffTab } from "../tabs/StaffTab";
 import { CustomersTab } from "../tabs/CustomersTab";
 import { ContactsTab } from "../tabs/ContactsTab";
@@ -26,7 +27,7 @@ import { OverviewTab } from "../tabs/OverviewTab";
 import { ComplianceTab } from "../tabs/ComplianceTab";
 import { OnboardingTab } from "../tabs/OnboardingTab";
 
-type TabOption = "overview" | "schedule" | "care-tasks" | "clients" | "staff" | "customers" | "contacts" | "tasks" | "projects" | "jobs" | "onboarding" | "compliance" | "settings";
+type TabOption = "overview" | "schedule" | "time-entries" | "care-tasks" | "clients" | "staff" | "customers" | "contacts" | "tasks" | "projects" | "jobs" | "onboarding" | "compliance" | "settings";
 
 interface NavItem { id: TabOption; label: string; icon: LucideIcon; description: string }
 
@@ -41,6 +42,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { id: "overview", label: "Overview", icon: LayoutDashboard, description: "Staffing, clients and open work at a glance." },
       { id: "schedule", label: "Schedule", icon: CalendarDays, description: "Plan the week, assign shifts and keep caregiver hours in check." },
+      { id: "time-entries", label: "Timesheets", icon: Clock, description: "Review, correct and approve the time caregivers recorded." },
       { id: "care-tasks", label: "Tasks", icon: ListChecks, description: "Reusable goals, notes and rates that shifts attach to." },
       { id: "clients", label: "Clients", icon: HeartHandshake, description: "The people receiving care, and the contracts they are billed under." },
       { id: "staff", label: "Staff", icon: Users, description: "Team directory and app access" },
@@ -254,6 +256,7 @@ export default function Dashboard() {
             <PageHeader eyebrow={group.label} title={active.label} description={active.description} />
             {activeTab === "overview" && <OverviewTab />}
             {activeTab === "schedule" && <ScheduleTab />}
+            {activeTab === "time-entries" && <TimeEntriesTab />}
             {activeTab === "care-tasks" && <CareTasksTab />}
             {activeTab === "clients" && <ClientsTab />}
             {activeTab === "staff" && <StaffTab />}

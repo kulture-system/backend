@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, Inbox, LayoutGrid, List, Loader2, Plus, Repeat, Search, Users,
-    type LucideIcon,
+    AlertTriangle, CalendarDays, CircleAlert, Inbox, LayoutGrid, List, Loader2, Plus, Repeat, Search, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
 import { MultiSelect, Select } from "@/components/crm/Select";
+import { Stat } from "@/components/crm/Stat";
+import { WeekNav, dayLabel } from "@/components/crm/WeekNav";
 import { addDays, toZonedParts, weekStartOf, zonedDateKey } from "@/lib/scheduling/time";
 
 /**
@@ -72,10 +73,6 @@ const toCents = (v: string) => (v.trim() === "" ? null : Math.round(parseFloat(v
 const isActive = (s: StaffRow) => s.active === undefined || s.active === true || String(s.active) === "1";
 const initialsOf = (name: string) => name.replace(/[^\p{L}\s]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 
-function dayLabel(dateKey: string) {
-    const [y, m, d] = dateKey.split("-").map(Number);
-    return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-}
 /** "7a", "1:30p" — short enough for a grid cell. */
 function clock(iso: string, tz: string) {
     const p = toZonedParts(new Date(iso), tz);
@@ -316,21 +313,7 @@ export function ScheduleTab() {
             <div className="crm-card overflow-hidden">
                 {/* Toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 p-4 md:p-5">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-stretch overflow-hidden rounded-xl border border-[var(--crm-border-strong)] bg-surface-card">
-                            <button type="button" className="crm-focus px-3 text-text-secondary hover:bg-[var(--crm-hover)]" aria-label="Previous week" onClick={() => setWeekStart(addDays(weekStart, -7))}>
-                                <ChevronLeft className="h-4 w-4" />
-                            </button>
-                            <span className="flex min-h-10 items-center gap-2 border-x border-[var(--crm-border-strong)] px-3.5 text-sm font-semibold text-text-primary" aria-live="polite">
-                                <CalendarDays className="h-4 w-4 text-text-muted" aria-hidden="true" />
-                                {dayLabel(days[0])} – {dayLabel(days[6])}, {days[6].slice(0, 4)}
-                            </span>
-                            <button type="button" className="crm-focus px-3 text-text-secondary hover:bg-[var(--crm-hover)]" aria-label="Next week" onClick={() => setWeekStart(addDays(weekStart, 7))}>
-                                <ChevronRight className="h-4 w-4" />
-                            </button>
-                        </div>
-                        <button type="button" className="crm-btn crm-btn-secondary" onClick={() => setWeekStart(weekStartOf(today))}>Today</button>
-                    </div>
+                    <WeekNav weekStart={weekStart} today={today} onChange={setWeekStart} />
                     <div className="flex flex-wrap items-center gap-2">
                         <div className="relative w-full sm:w-52">
                             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
@@ -686,26 +669,6 @@ export function ScheduleTab() {
                     {formError && <p role="alert" className="mt-5 rounded-xl bg-[var(--crm-red-soft)] px-3.5 py-2.5 text-sm text-[var(--crm-red)]">{formError}</p>}
                 </Dialog>
             )}
-        </div>
-    );
-}
-
-const TONE = {
-    amber: "bg-[var(--crm-amber-soft)] text-[var(--crm-amber)]",
-    violet: "bg-[var(--crm-violet-soft)] text-[var(--crm-violet)]",
-    blue: "bg-[var(--crm-blue-soft)] text-[var(--crm-blue)]",
-    red: "bg-[var(--crm-red-soft)] text-[var(--crm-red)]",
-} as const;
-
-function Stat({ icon: Icon, tone, label, value, sub }: { icon: LucideIcon; tone: keyof typeof TONE; label: string; value: string; sub: string }) {
-    return (
-        <div className="crm-card flex items-start justify-between gap-3 p-5">
-            <div className="min-w-0">
-                <p className="text-sm font-semibold text-text-secondary">{label}</p>
-                <p className="mt-1 text-3xl font-bold tracking-tight tabular-nums text-text-primary">{value}</p>
-                <p className="mt-1 text-sm text-text-muted">{sub}</p>
-            </div>
-            <span aria-hidden="true" className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", TONE[tone])}><Icon className="h-[18px] w-[18px]" /></span>
         </div>
     );
 }
