@@ -3,10 +3,10 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import dbConnect from '@/lib/mongoose';
 import Staff from '@/models/Staff';
-import Customer from '@/models/Customer';
-import Task from '@/models/Task';
-import Project from '@/models/Project';
-import Timesheet from '@/models/Timesheet';
+import Customer from '@/models/perfex/Customer';
+import Task from '@/models/perfex/Task';
+import Project from '@/models/perfex/Project';
+import Timesheet from '@/models/perfex/Timesheet';
 import { getComplianceSummary } from '@/lib/compliance';
 
 export const dynamic = 'force-dynamic';

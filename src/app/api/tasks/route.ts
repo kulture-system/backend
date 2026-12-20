@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import Task from '@/models/Task';
-import Timesheet from '@/models/Timesheet';
+import Task from '@/models/perfex/Task';
+import Timesheet from '@/models/perfex/Timesheet';
 import Staff from '@/models/Staff';
-import Project from '@/models/Project';
-import Customer from '@/models/Customer';
+import Project from '@/models/perfex/Project';
+import Customer from '@/models/perfex/Customer';
 
 export const dynamic = 'force-dynamic';
 

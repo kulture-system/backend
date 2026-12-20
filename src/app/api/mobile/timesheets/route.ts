@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import Timesheet from '@/models/Timesheet';
-import Task from '@/models/Task';
+import Timesheet from '@/models/perfex/Timesheet';
+import Task from '@/models/perfex/Task';
 import jwt from 'jsonwebtoken';
 import { listMobileTimeEntries } from '@/lib/mobileShiftService';
 

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import Customer from '@/models/Customer';
+import Customer from '@/models/perfex/Customer';
 
 export const dynamic = 'force-dynamic';
 

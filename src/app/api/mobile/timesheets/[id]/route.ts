@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import Task from '@/models/Task';
+import Task from '@/models/perfex/Task';
 import jwt from 'jsonwebtoken';
 import { getMobileTimeEntry, MobileShiftError } from '@/lib/mobileShiftService';
 import { isAppTimeEntryId } from '@/lib/scheduling/mobileShape';

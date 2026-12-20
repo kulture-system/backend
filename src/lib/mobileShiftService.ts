@@ -9,7 +9,7 @@ import Shift from '@/models/Shift';
 import Client from '@/models/Client';
 import Contract from '@/models/Contract';
 import TimeEntry from '@/models/TimeEntry';
-import Task from '@/models/Task';
+import Task from '@/models/perfex/Task';
 import ServiceReport from '@/models/ServiceReport';
 import { nextEntityId } from '@/lib/entityIds';
 import { uploadBase64Image } from '@/lib/cloudinary';

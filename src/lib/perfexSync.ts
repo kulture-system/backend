@@ -11,10 +11,10 @@
  *      and for staff only after archiving their compliance data.
  */
 import Staff from '@/models/Staff';
-import Customer from '@/models/Customer';
-import Project from '@/models/Project';
-import Task from '@/models/Task';
-import Timesheet from '@/models/Timesheet';
+import Customer from '@/models/perfex/Customer';
+import Project from '@/models/perfex/Project';
+import Task from '@/models/perfex/Task';
+import Timesheet from '@/models/perfex/Timesheet';
 import { archiveTerminatedStaff } from '@/lib/documentHelpers';
 import { buildChangedBulkOps } from '@/lib/syncDiff';
 import { collectAllPages, rowsFromBody, PERFEX_PAGE_SIZE } from '@/lib/perfexPaging';

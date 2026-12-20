@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import Timesheet from '@/models/Timesheet';
+import Timesheet from '@/models/perfex/Timesheet';
 
 export const dynamic = 'force-dynamic';
 

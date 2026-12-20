@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongoose';
-import Task, { TaskDocument } from '@/models/Task';
-import Project from '@/models/Project';
+import Task, { TaskDocument } from '@/models/perfex/Task';
+import Project from '@/models/perfex/Project';
 import jwt from 'jsonwebtoken';
 import { listMobileShifts } from '@/lib/mobileShiftService';
 

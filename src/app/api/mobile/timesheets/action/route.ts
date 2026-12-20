@@ -3,8 +3,8 @@ import jwt from 'jsonwebtoken';
 import dbConnect from '@/lib/mongoose';
 import Staff from '@/models/Staff';
 import ServiceReport from '@/models/ServiceReport';
-import Project from '@/models/Project';
-import Timesheet from '@/models/Timesheet';
+import Project from '@/models/perfex/Project';
+import Timesheet from '@/models/perfex/Timesheet';
 import { uploadBase64Image } from '@/lib/cloudinary';
 import { getIO } from '@/lib/socket';
 import { fetchPerfex } from '@/lib/perfex';
@@ -102,7 +102,7 @@ export async function POST(req: Request) {
             // Check BOTH status='4' AND any task with an open embedded timesheet
             // (end_time='0'). A sync may reset status back to '1' while the
             // timesheet is still open, so we can't rely on status alone.
-            const TaskModel = (await import('@/models/Task')).default;
+            const TaskModel = (await import('@/models/perfex/Task')).default;
             const staffIdStr = String(staff_id);
             const assigneeFilter = {
                 $or: [
@@ -283,7 +283,7 @@ export async function POST(req: Request) {
                     );
 
                     // 1. Pull any stale entry with the same ID (de-dup guard)
-                    const TaskModel = (await import('@/models/Task')).default;
+                    const TaskModel = (await import('@/models/perfex/Task')).default;
                     await TaskModel.updateOne(
                         { id: task_id },
                         { $pull: { timesheets: { id: newTimesheetId } } }
@@ -303,7 +303,7 @@ export async function POST(req: Request) {
                     // The nightly cron will reconcile. Stop-shift will fall back to its own
                     // Perfex GET lookup to find the active timer.
                     // Still update status to In Progress even without a timesheet ID.
-                    const TaskModel = (await import('@/models/Task')).default;
+                    const TaskModel = (await import('@/models/perfex/Task')).default;
                     await TaskModel.updateOne(
                         { id: task_id, status: { $ne: '5' } },
                         { $set: { status: '4' } }
@@ -346,7 +346,7 @@ export async function POST(req: Request) {
             let activeNativeId: string | undefined;
 
             // Query the local Task DB cache to find the active timesheet ID
-            const TaskModel = (await import('@/models/Task')).default;
+            const TaskModel = (await import('@/models/perfex/Task')).default;
             const taskDoc = await TaskModel.findOne({ id: task_id });
 
             if (taskDoc && taskDoc.timesheets) {
