@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Building2, HeartHandshake, Loader2, MapPin, Pencil, Pin, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
+import { Select } from "@/components/crm/Select";
 import { PerfexImportButton } from "@/components/PerfexImportModal";
 
 /**
@@ -156,7 +157,7 @@ export function ClientsTab() {
             {/* Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-wrap items-center gap-3">
-                    <div role="tablist" aria-label="Records" className="inline-flex rounded-lg border border-[var(--crm-border)] bg-[var(--crm-gray-soft)] p-0.5">
+                    <div role="tablist" aria-label="Records" className="inline-flex rounded-xl bg-[var(--crm-gray-soft)] p-1">
                         {(["clients", "contracts"] as const).map((v) => (
                             <button
                                 key={v}
@@ -164,21 +165,21 @@ export function ClientsTab() {
                                 type="button"
                                 aria-selected={view === v}
                                 onClick={() => setView(v)}
-                                className={cn("crm-btn min-h-8 px-3 py-1 capitalize", view === v ? "crm-btn-secondary" : "crm-btn-ghost")}
+                                className={cn("crm-focus rounded-lg px-3.5 py-1.5 text-sm font-semibold capitalize transition-colors", view === v ? "bg-surface-card text-text-primary shadow-[var(--crm-shadow-sm)]" : "text-text-secondary hover:text-text-primary")}
                             >
                                 {v} <span className="text-text-muted">{v === "clients" ? clients.length : contracts.length}</span>
                             </button>
                         ))}
                     </div>
                     <div className="relative w-full sm:w-56">
-                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
                         <input
                             type="search"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             aria-label={`Search ${view}`}
                             placeholder={`Search ${view}…`}
-                            className="crm-input pl-8"
+                            className="crm-input min-h-10 py-1.5 pl-9"
                         />
                     </div>
                 </div>
@@ -196,7 +197,7 @@ export function ClientsTab() {
                 </div>
             </div>
 
-            {loading && <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-brand-primary" /></div>}
+            {loading && <div className="flex justify-center py-20"><Loader2 className="h-7 w-7 animate-spin text-[var(--crm-accent-text)]" /></div>}
             {error && <p role="alert" className="crm-card p-4 text-sm text-[var(--crm-red)]">{error}</p>}
 
             {!loading && !error && view === "clients" && (
@@ -212,19 +213,19 @@ export function ClientsTab() {
                     />
                 ) : (
                     <div className="crm-card overflow-hidden overflow-x-auto">
-                        <table className="w-full min-w-[860px] text-left text-sm">
+                        <table className="crm-rows w-full min-w-[1040px] text-left text-[15px]">
                             <thead className="border-b border-[var(--crm-border)] bg-[var(--crm-subtle)]">
                                 <tr>
                                     {["Client", "Contract", "Status", "Location", "Phone", "Bill rate", "Clock-in GPS", ""].map((h) => (
-                                        <th key={h} scope="col" aria-label={h || "Actions"} className="crm-eyebrow px-4 py-2.5">{h}</th>
+                                        <th key={h} scope="col" aria-label={h || "Actions"} className="px-5 py-3">{h}</th>
                                     ))}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--crm-border)]">
                                 {shownClients.map((c) => (
                                     <tr key={c.clientId} className="transition-colors hover:bg-[var(--crm-hover)]">
-                                        <td className="px-4 py-3">
-                                            <p className="font-medium text-text-primary">
+                                        <td className="px-5 py-3.5">
+                                            <p className="whitespace-nowrap font-semibold text-text-primary">
                                                 {c.pinned && <Pin className="mr-1 inline h-3.5 w-3.5 text-brand-primary" aria-label="Pinned" />}
                                                 {c.name}
                                             </p>
@@ -232,23 +233,23 @@ export function ClientsTab() {
                                                 {c.clientId}{c.perfexRef ? ` · Perfex #${c.perfexRef.id}` : ""}{c.schedule ? ` · ${c.schedule}` : ""}
                                             </p>
                                         </td>
-                                        <td className="px-4 py-3 text-text-secondary">{contractName.get(c.contractId) || c.contractId}</td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-5 py-3.5 text-text-secondary">{contractName.get(c.contractId) || c.contractId}</td>
+                                        <td className="px-5 py-3.5">
                                             <span className={cn("crm-pill", CLIENT_STATUS_PILL[c.status])}>{CLIENT_STATUS[c.status] || c.status}</span>
                                         </td>
-                                        <td className="px-4 py-3 text-text-secondary">
+                                        <td className="px-5 py-3.5 text-text-secondary">
                                             {[c.address, c.city, c.state].filter(Boolean).join(", ") || <span className="text-text-muted">—</span>}
                                         </td>
-                                        <td className="px-4 py-3 text-text-secondary">{c.phone || <span className="text-text-muted">—</span>}</td>
-                                        <td className="px-4 py-3 tabular-nums text-text-secondary">
+                                        <td className="whitespace-nowrap px-5 py-3.5 text-text-secondary">{c.phone || <span className="text-text-muted">—</span>}</td>
+                                        <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">
                                             {c.billRateCents ? `$${(c.billRateCents / 100).toFixed(2)}/hr` : <span className="text-text-muted">—</span>}
                                         </td>
-                                        <td className="px-4 py-3">
+                                        <td className="px-5 py-3.5">
                                             {typeof c.lat === "number" && typeof c.lng === "number"
                                                 ? <span className="crm-pill crm-pill--green"><MapPin className="h-3 w-3" aria-hidden="true" /> Within {c.geofenceRadiusM ?? 50} m</span>
                                                 : <span className="crm-pill crm-pill--amber">Not set</span>}
                                         </td>
-                                        <td className="px-4 py-3 text-right">
+                                        <td className="whitespace-nowrap px-5 py-3.5 text-right">
                                             <button type="button" className="crm-btn crm-btn-ghost" onClick={() => openClient(c)} aria-label={`Edit ${c.name}`}>
                                                 <Pencil className="h-3.5 w-3.5" /> Edit
                                             </button>
@@ -274,7 +275,7 @@ export function ClientsTab() {
                             {shownContracts.map((c) => {
                                 const count = clients.filter((x) => x.contractId === c.contractId).length;
                                 return (
-                                    <li key={c.contractId} className="flex flex-wrap items-center gap-4 px-5 py-4 transition-colors hover:bg-[var(--crm-hover)]">
+                                    <li key={c.contractId} className="flex flex-wrap items-center gap-4 px-5 py-4 text-[15px] transition-colors hover:bg-[var(--crm-hover)]">
                                         <div className="min-w-0 flex-1">
                                             <p className="truncate text-sm font-semibold text-text-primary">{c.name}</p>
                                             <p className="mt-0.5 text-xs text-text-muted">
@@ -311,30 +312,23 @@ export function ClientsTab() {
                     </>
                 )}
             >
-                <form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
+                <form className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
                     {editing?.kind === "clients" && (
                         <>
                             <div>
                                 <label htmlFor="cf-contract" className="crm-label">Billed under contract</label>
-                                <select id="cf-contract" className="crm-input" value={field("contractId")} onChange={(e) => setField("contractId", e.target.value)}>
-                                    {contracts.map((c) => <option key={c.contractId} value={c.contractId}>{c.name}</option>)}
-                                </select>
+                                <Select id="cf-contract" value={field("contractId")} onChange={(v) => setField("contractId", v)} options={contracts.map((c) => ({ value: c.contractId, label: c.name, hint: c.contractId }))} placeholder="Choose a contract" />
                             </div>
                             <div>
                                 <label htmlFor="cf-status" className="crm-label">Status</label>
-                                <select id="cf-status" className="crm-input" value={field("status")} onChange={(e) => setField("status", e.target.value)}>
-                                    {Object.entries(CLIENT_STATUS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                                </select>
+                                <Select id="cf-status" value={field("status")} onChange={(v) => setField("status", v)} options={Object.entries(CLIENT_STATUS).map(([value, label]) => ({ value, label }))} />
                             </div>
                         </>
                     )}
                     {editing?.kind === "contracts" && (
                         <div>
                             <label htmlFor="cf-active" className="crm-label">Status</label>
-                            <select id="cf-active" className="crm-input" value={field("active")} onChange={(e) => setField("active", e.target.value)}>
-                                <option value="yes">Active</option>
-                                <option value="no">Inactive</option>
-                            </select>
+                            <Select id="cf-active" value={field("active")} onChange={(v) => setField("active", v)} options={[{ value: "yes", label: "Active" }, { value: "no", label: "Inactive" }]} />
                         </div>
                     )}
                     {fields.map((f) => (

@@ -652,7 +652,7 @@ export function PerfexImportButton({ type, onChanged }: { type: PerfexImportType
             <button
                 type="button"
                 onClick={() => setOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-brand-primary/40 bg-brand-primary-muted px-4 py-2 text-sm font-bold text-brand-primary hover:bg-brand-primary hover:text-white transition-colors"
+                className="crm-btn crm-btn-secondary"
             >
                 <Download className="h-4 w-4" /> Import from Perfex
             </button>

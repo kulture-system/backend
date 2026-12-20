@@ -679,11 +679,6 @@ export function OnboardingTab() {
 
     return (
         <div className="space-y-6">
-            <div>
-                <h2 className="text-2xl font-black text-text-primary tracking-tight">Onboarding</h2>
-                <p className="text-sm text-text-muted mt-1">Build onboarding questionnaires and complete them for accepted candidates and staff.</p>
-            </div>
-
             {/* Sub-tabs */}
             <div className="flex items-center gap-2">
                 {([

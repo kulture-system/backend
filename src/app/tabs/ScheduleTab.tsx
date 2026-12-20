@@ -1,16 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarPlus, ChevronLeft, ChevronRight, Loader2, Repeat } from "lucide-react";
+import {
+    AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, Inbox, LayoutGrid, List, Loader2, Plus, Repeat, Search, Users,
+    type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
+import { MultiSelect, Select } from "@/components/crm/Select";
 import { addDays, toZonedParts, weekStartOf, zonedDateKey } from "@/lib/scheduling/time";
 
 /**
- * Week view of the app's own shifts (SH-…): who is where, and when. Create
- * one-off or weekly recurring shifts, reassign, cancel and verify. Overtime
- * (over 40 scheduled hours in a week) and double-booking are refused by the
- * server until the scheduler confirms, so the warning is shown here first.
+ * The week's shifts (the app's own SH-… records). The grid has one row per
+ * caregiver and one column per day, with a last row for shifts nobody is
+ * assigned to yet; the list groups the same shifts by day. Create one-off or
+ * weekly recurring shifts, reassign, cancel and verify. Overtime (over 40
+ * scheduled hours in a week) and double-booking are refused by the server
+ * until the scheduler confirms, so the warning is shown here first.
  */
 
 type Status = "unassigned" | "scheduled" | "in_progress" | "missed" | "complete" | "verified" | "cancelled";
@@ -39,41 +45,38 @@ interface Form {
 }
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const WEEKLY_LIMIT = 40;
 
-// Status is never colour alone: every pill carries its text label.
-const STATUS_STYLE: Record<Status, string> = {
-    unassigned: "crm-pill--amber",
-    scheduled: "crm-pill--blue",
-    in_progress: "crm-pill--blue",
-    missed: "crm-pill--red",
-    complete: "crm-pill--green",
-    verified: "crm-pill--green",
-    cancelled: "line-through opacity-60",
+// One colour pair per status, used by the shift chips, the badges and the
+// legend. Colour never stands alone: any status other than plain "Scheduled"
+// is also written on the chip.
+const STATUS: Record<Status, { label: string; chip: string; pill: string; dot: string }> = {
+    scheduled:   { label: "Scheduled",   chip: "bg-[var(--crm-blue-soft)] text-[var(--crm-blue)]",     pill: "crm-pill--blue",   dot: "bg-[var(--crm-blue)]" },
+    in_progress: { label: "In progress", chip: "bg-[var(--crm-violet-soft)] text-[var(--crm-violet)]", pill: "crm-pill--violet", dot: "bg-[var(--crm-violet)]" },
+    complete:    { label: "Complete",    chip: "bg-[var(--crm-green-soft)] text-[var(--crm-green)]",   pill: "crm-pill--green",  dot: "bg-[var(--crm-green)]" },
+    verified:    { label: "Verified",    chip: "bg-[var(--crm-green-soft)] text-[var(--crm-green)]",   pill: "crm-pill--green",  dot: "bg-[var(--crm-green)]" },
+    missed:      { label: "Missed",      chip: "bg-[var(--crm-red-soft)] text-[var(--crm-red)]",       pill: "crm-pill--red",    dot: "bg-[var(--crm-red)]" },
+    unassigned:  { label: "Open",        chip: "border border-dashed border-[color-mix(in_oklab,var(--crm-amber)_55%,transparent)] bg-[var(--crm-amber-soft)] text-[var(--crm-amber)]", pill: "crm-pill--amber", dot: "bg-[var(--crm-amber)]" },
+    cancelled:   { label: "Cancelled",   chip: "bg-[var(--crm-gray-soft)] text-text-muted line-through", pill: "",               dot: "bg-[var(--text-muted)]" },
 };
-
-// A coloured left edge lets a week be scanned by status; the pill names it.
-const STATUS_EDGE: Record<Status, string> = {
-    unassigned: "border-l-[var(--crm-amber)]",
-    scheduled: "border-l-[var(--crm-primary)]",
-    in_progress: "border-l-[var(--crm-primary)]",
-    missed: "border-l-[var(--crm-red)]",
-    complete: "border-l-[var(--crm-green)]",
-    verified: "border-l-[var(--crm-green)]",
-    cancelled: "border-l-[var(--crm-border-strong)]",
-};
+const LEGEND: Status[] = ["scheduled", "in_progress", "complete", "missed", "unassigned"];
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const dollars = (cents: number | null) => (cents ? (cents / 100).toFixed(2) : "");
 const toCents = (v: string) => (v.trim() === "" ? null : Math.round(parseFloat(v) * 100));
 const isActive = (s: StaffRow) => s.active === undefined || s.active === true || String(s.active) === "1";
+const initialsOf = (name: string) => name.replace(/[^\p{L}\s]/gu, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 
 function dayLabel(dateKey: string) {
     const [y, m, d] = dateKey.split("-").map(Number);
     return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
+/** "7a", "1:30p" — short enough for a grid cell. */
 function clock(iso: string, tz: string) {
-    return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz }).replace(":00", "").replace(" ", "").toLowerCase();
+    const p = toZonedParts(new Date(iso), tz);
+    const h = p.hour % 12 || 12;
+    return `${h}${p.minute ? `:${pad(p.minute)}` : ""}${p.hour < 12 ? "a" : "p"}`;
 }
 function clock24(iso: string, tz: string) {
     const p = toZonedParts(new Date(iso), tz);
@@ -89,7 +92,8 @@ export function ScheduleTab() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [clientFilter, setClientFilter] = useState("");
-    const [caregiverFilter, setCaregiverFilter] = useState("");
+    const [search, setSearch] = useState("");
+    const [view, setView] = useState<"grid" | "list">("grid");
 
     const [editing, setEditing] = useState<Shift | "new" | null>(null);
     const [form, setForm] = useState<Form | null>(null);
@@ -129,9 +133,19 @@ export function ScheduleTab() {
     const activeStaff = useMemo(() => staff.filter(isActive), [staff]);
     const nameOf = useCallback((id: string) => staffName.get(String(id)) || `Staff ${id}`, [staffName]);
 
-    const visible = shifts.filter((s) =>
-        (!clientFilter || s.clientId === clientFilter) && (!caregiverFilter || s.caregiverIds.includes(caregiverFilter)));
-    const live = shifts.filter((s) => s.status !== "cancelled");
+    const live = useMemo(() => shifts.filter((s) => s.status !== "cancelled"), [shifts]);
+    const visible = useMemo(() => shifts.filter((s) => !clientFilter || s.clientId === clientFilter), [shifts, clientFilter]);
+
+    // Rows of the grid: every active caregiver, plus anyone already on a shift this week.
+    const rows = useMemo(() => {
+        const ids = new Set(activeStaff.map((s) => String(s.staffid)));
+        for (const s of shifts) for (const id of s.caregiverIds) ids.add(String(id));
+        const q = search.trim().toLowerCase();
+        return Array.from(ids)
+            .map((id) => ({ id, name: nameOf(id) }))
+            .filter((r) => !q || r.name.toLowerCase().includes(q))
+            .sort((x, y) => x.name.localeCompare(y.name));
+    }, [activeStaff, shifts, search, nameOf]);
 
     // Week totals come from every shift in the week, not the filtered view:
     // overtime is a fact about the caregiver, whatever is on screen.
@@ -142,16 +156,16 @@ export function ScheduleTab() {
             hours: live.reduce((t, s) => t + s.hours, 0),
             unassigned: live.filter((s) => s.status === "unassigned").length,
             attention: live.filter((s) => s.status === "missed" || s.overdueClockIn || s.lateIn || s.lateOut),
-            caregivers: Array.from(perCaregiver.entries()).sort((a, b) => b[1] - a[1]),
+            perCaregiver,
         };
     }, [live]);
 
     // ── Dialog ──────────────────────────────────────────────────────────
-    const openNew = (date: string) => {
+    const openNew = (date: string, caregiverId?: string) => {
         setIssues(null); setFormError(null);
         setForm({
             clientId: clientFilter || (clients.find((c) => c.status === "active") || clients[0])?.clientId || "", date, startTime: "09:00", endTime: "17:00",
-            caregiverIds: caregiverFilter ? [caregiverFilter] : [], followerIds: [],
+            caregiverIds: caregiverId ? [caregiverId] : [], followerIds: [],
             title: "", notes: "", checklist: "", billRate: "", payRate: "",
             repeat: false, weekdays: [new Date(`${date}T12:00:00Z`).getUTCDay()], intervalWeeks: "1", endDate: "", scope: "one",
         });
@@ -231,137 +245,222 @@ export function ScheduleTab() {
     const readOnly = !!current && (current.locked || current.status === "cancelled");
     const canSave = !!form && !!form.clientId && !!form.date && !!form.startTime && !!form.endTime && (!form.repeat || form.weekdays.length > 0);
 
-    const toggleId = (key: "caregiverIds" | "followerIds", id: string) => {
-        if (!form) return;
-        patch({ [key]: form[key].includes(id) ? form[key].filter((x) => x !== id) : [...form[key], id] });
+
+    const clientOptions = useMemo(() => clients.map((c) => ({ value: c.clientId, label: c.name, hint: c.clientId })), [clients]);
+    const staffOptions = useMemo(() => {
+        // Someone already on the shift stays selectable even if deactivated since.
+        const ids = new Set([...activeStaff.map((s) => String(s.staffid)), ...(form?.caregiverIds ?? []), ...(form?.followerIds ?? [])]);
+        return Array.from(ids).map((id) => ({ value: id, label: nameOf(id) })).sort((x, y) => x.label.localeCompare(y.label));
+    }, [activeStaff, form?.caregiverIds, form?.followerIds, nameOf]);
+
+    const noClients = clients.length === 0;
+    const openShifts = visible.filter((s) => s.caregiverIds.length === 0);
+
+    /** One shift as a coloured block; `showWho` adds the caregivers (list view). */
+    const chip = (s: Shift, showWho = false) => {
+        const st = STATUS[s.status];
+        const flag = s.overdueClockIn ? "Not clocked in" : (s.lateIn || s.lateOut) ? "Late" : s.status !== "scheduled" ? st.label : "";
+        return (
+            <button
+                key={s.shiftId}
+                type="button"
+                onClick={() => openEdit(s)}
+                title={`${clock(s.shiftStart, tz)}–${clock(s.shiftEnd, tz)} · ${clientName.get(s.clientId) || s.clientId} · ${s.statusLabel}`}
+                className={cn("crm-focus block w-full rounded-lg px-2.5 py-2 text-left transition-[filter] hover:brightness-[0.97] dark:hover:brightness-110", st.chip)}
+            >
+                <span className="flex items-center gap-1 text-sm font-bold tabular-nums">
+                    {clock(s.shiftStart, tz)}–{clock(s.shiftEnd, tz)}
+                    {s.seriesId && <Repeat className="h-3 w-3 shrink-0 opacity-70" aria-label="Recurring" />}
+                </span>
+                <span className="block truncate text-sm">{clientName.get(s.clientId) || s.clientId}</span>
+                {showWho && <span className="block truncate text-xs opacity-80">{s.caregiverIds.length ? s.caregiverIds.map(nameOf).join(", ") : "No caregiver yet"}</span>}
+                {flag && <span className="mt-0.5 block text-xs font-semibold">{flag}</span>}
+            </button>
+        );
     };
 
     return (
-        <div className="space-y-5">
-            {/* Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <button type="button" className="crm-btn crm-btn-secondary px-2" aria-label="Previous week" onClick={() => setWeekStart(addDays(weekStart, -7))}>
-                        <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <button type="button" className="crm-btn crm-btn-secondary" onClick={() => setWeekStart(weekStartOf(today))}>This week</button>
-                    <button type="button" className="crm-btn crm-btn-secondary px-2" aria-label="Next week" onClick={() => setWeekStart(addDays(weekStart, 7))}>
-                        <ChevronRight className="h-4 w-4" />
-                    </button>
-                    <h2 className="ml-2 text-base font-semibold" aria-live="polite">
-                        {dayLabel(days[0])} – {dayLabel(days[6])}, {days[6].slice(0, 4)}
-                    </h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <select aria-label="Filter by client" className="crm-input w-auto" value={clientFilter} onChange={(e) => setClientFilter(e.target.value)}>
-                        <option value="">All clients</option>
-                        {clients.map((c) => <option key={c.clientId} value={c.clientId}>{c.name}</option>)}
-                    </select>
-                    <select aria-label="Filter by caregiver" className="crm-input w-auto" value={caregiverFilter} onChange={(e) => setCaregiverFilter(e.target.value)}>
-                        <option value="">All caregivers</option>
-                        {activeStaff.map((s) => <option key={s.staffid} value={String(s.staffid)}>{nameOf(String(s.staffid))}</option>)}
-                    </select>
-                    <button
-                        type="button"
-                        className="crm-btn crm-btn-primary"
-                        disabled={clients.length === 0}
-                        title={clients.length === 0 ? "Add or import a client first (Clients tab)" : undefined}
-                        onClick={() => openNew(days.includes(today) ? today : days[0])}
-                    >
-                        <CalendarPlus className="h-4 w-4" /> New shift
-                    </button>
-                </div>
+        <div className="space-y-6">
+            {/* Week at a glance */}
+            <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                <Stat icon={CalendarDays} tone="amber" label="Scheduled shifts" value={String(live.length)} sub={`${stats.hours.toFixed(1)} hours this week`} />
+                <Stat icon={Users} tone="violet" label="Caregivers scheduled" value={String(stats.perCaregiver.size)} sub={`Of ${activeStaff.length} active staff`} />
+                <Stat icon={Inbox} tone="blue" label="Open shifts" value={String(stats.unassigned)} sub={stats.unassigned ? "Waiting for a caregiver" : "Everything is covered"} />
+                <Stat icon={CircleAlert} tone="red" label="Needs attention" value={String(stats.attention.length)} sub="Missed, late or not clocked in" />
             </div>
 
-            {/* Week at a glance: one wide panel, three narrow ones */}
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-                <div className="crm-card col-span-2 p-5 lg:col-span-3">
-                    <p className="crm-eyebrow">Caregiver hours this week</p>
-                    {stats.caregivers.length === 0 ? (
-                        <p className="mt-3 text-sm text-text-muted">No one is scheduled this week yet.</p>
-                    ) : (
-                        <ul className="mt-3 space-y-2">
-                            {stats.caregivers.slice(0, 5).map(([id, h]) => (
-                                <li key={id} className="flex items-center gap-3 text-sm">
-                                    <span className="w-28 shrink-0 truncate text-text-secondary sm:w-36">{nameOf(id)}</span>
-                                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--crm-hover)]" aria-hidden="true">
-                                        <span
-                                            className={cn("block h-full rounded-full", h > WEEKLY_LIMIT ? "bg-[var(--crm-red)]" : "bg-[var(--crm-primary)]")}
-                                            style={{ width: `${Math.min(100, (h / WEEKLY_LIMIT) * 100)}%` }}
-                                        />
-                                    </span>
-                                    <span className={cn("w-32 shrink-0 whitespace-nowrap text-right tabular-nums", h > WEEKLY_LIMIT ? "font-semibold text-[var(--crm-red)]" : "text-text-primary")}>
-                                        {h.toFixed(1)} h{h > WEEKLY_LIMIT ? " · over 40" : ""}
-                                    </span>
-                                </li>
+            <div className="crm-card overflow-hidden">
+                {/* Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 md:p-5">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-stretch overflow-hidden rounded-xl border border-[var(--crm-border-strong)] bg-surface-card">
+                            <button type="button" className="crm-focus px-3 text-text-secondary hover:bg-[var(--crm-hover)]" aria-label="Previous week" onClick={() => setWeekStart(addDays(weekStart, -7))}>
+                                <ChevronLeft className="h-4 w-4" />
+                            </button>
+                            <span className="flex min-h-10 items-center gap-2 border-x border-[var(--crm-border-strong)] px-3.5 text-sm font-semibold text-text-primary" aria-live="polite">
+                                <CalendarDays className="h-4 w-4 text-text-muted" aria-hidden="true" />
+                                {dayLabel(days[0])} – {dayLabel(days[6])}, {days[6].slice(0, 4)}
+                            </span>
+                            <button type="button" className="crm-focus px-3 text-text-secondary hover:bg-[var(--crm-hover)]" aria-label="Next week" onClick={() => setWeekStart(addDays(weekStart, 7))}>
+                                <ChevronRight className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <button type="button" className="crm-btn crm-btn-secondary" onClick={() => setWeekStart(weekStartOf(today))}>Today</button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative w-full sm:w-52">
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+                            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search staff" aria-label="Search staff" className="crm-input min-h-10 py-1.5 pl-9" />
+                        </div>
+                        <Select
+                            ariaLabel="Filter by client"
+                            className="min-h-10 w-full py-1.5 sm:w-52"
+                            value={clientFilter}
+                            onChange={setClientFilter}
+                            options={[{ value: "", label: "All clients" }, ...clientOptions]}
+                        />
+                        <div role="group" aria-label="View" className="hidden overflow-hidden rounded-xl border border-[var(--crm-border-strong)] md:inline-flex">
+                            {([["grid", LayoutGrid, "Week grid"], ["list", List, "List by day"]] as const).map(([v, Icon, label]) => (
+                                <button key={v} type="button" aria-label={label} title={label} aria-pressed={view === v} onClick={() => setView(v)}
+                                    className={cn("crm-focus flex h-10 w-11 items-center justify-center", view === v ? "bg-[var(--crm-primary-soft)] text-[var(--crm-accent-text)]" : "bg-surface-card text-text-secondary hover:bg-[var(--crm-hover)]")}>
+                                    <Icon className="h-4 w-4" />
+                                </button>
                             ))}
-                            {stats.caregivers.length > 5 && <li className="text-xs text-text-muted">+ {stats.caregivers.length - 5} more</li>}
-                        </ul>
-                    )}
+                        </div>
+                        <button
+                            type="button"
+                            className="crm-btn crm-btn-primary"
+                            disabled={noClients}
+                            title={noClients ? "Add or import a client first (Clients)" : undefined}
+                            onClick={() => openNew(days.includes(today) ? today : days[0])}
+                        >
+                            <Plus className="h-4 w-4" /> Add shift
+                        </button>
+                    </div>
                 </div>
-                <Stat label="Scheduled hours" value={stats.hours.toFixed(1)} sub={`${live.length} shift${live.length === 1 ? "" : "s"}`} />
-                <Stat label="Unassigned" value={String(stats.unassigned)} sub={stats.unassigned ? "need a caregiver" : "all covered"} warn={stats.unassigned > 0} />
-                <Stat className="col-span-2 lg:col-span-1" label="Needs attention" value={String(stats.attention.length)} sub="missed, late or not clocked in" warn={stats.attention.length > 0} />
-            </div>
 
-            {error && <p role="alert" className="crm-card p-4 text-sm text-[var(--crm-red)]">{error}</p>}
-            {loading ? (
-                <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-brand-primary" /></div>
-            ) : (
-                <div className="crm-card overflow-hidden overflow-x-auto">
-                    <div className="grid grid-cols-1 divide-y divide-[var(--crm-border)] md:min-w-[980px] md:grid-cols-7 md:divide-x md:divide-y-0">
+                {error && <p role="alert" className="border-t border-[var(--crm-border)] p-5 text-sm text-[var(--crm-red)]">{error}</p>}
+                {loading && <div className="flex justify-center border-t border-[var(--crm-border)] py-20"><Loader2 className="h-7 w-7 animate-spin text-[var(--crm-accent-text)]" /></div>}
+
+                {/* Week grid: caregivers down, days across. Wide screens only; phones get the list. */}
+                {!loading && (
+                    <div className={cn("overflow-x-auto border-t border-[var(--crm-border)]", view === "grid" ? "hidden md:block" : "hidden")}>
+                        <table className="w-full min-w-[1020px] table-fixed border-collapse">
+                            <thead>
+                                <tr>
+                                    <th scope="col" className="w-56 px-5 py-3 text-left !text-sm !font-semibold !normal-case !tracking-normal !text-text-primary">Team member</th>
+                                    {days.map((d, i) => (
+                                        <th key={d} scope="col" className={cn("border-l border-[var(--crm-border)] px-2 py-2.5 text-center !normal-case !tracking-normal", d === today && "bg-[var(--crm-primary-soft)]")}>
+                                            <span className="block text-sm font-medium text-text-muted">{DAY_NAMES[i]}</span>
+                                            <span className={cn("mx-auto mt-0.5 flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold text-text-primary", d === today && "bg-[var(--crm-primary)] text-[var(--crm-on-primary)]")}>
+                                                {Number(d.slice(8))}
+                                            </span>
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows.map((r) => {
+                                    const hours = stats.perCaregiver.get(r.id) || 0;
+                                    return (
+                                        <tr key={r.id} className="border-t border-[var(--crm-border)]">
+                                            <th scope="row" className="px-5 py-3 text-left align-middle !normal-case !tracking-normal">
+                                                <span className="flex items-center gap-3">
+                                                    <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--crm-gray-soft)] text-sm font-bold text-text-secondary">{initialsOf(r.name)}</span>
+                                                    <span className="min-w-0">
+                                                        <span className="block truncate text-[15px] font-semibold text-text-primary">{r.name}</span>
+                                                        <span className={cn("block text-sm font-normal", hours > WEEKLY_LIMIT ? "font-semibold text-[var(--crm-red)]" : "text-text-muted")}>
+                                                            {hours.toFixed(1)} h{hours > WEEKLY_LIMIT ? " · over 40" : ""}
+                                                        </span>
+                                                    </span>
+                                                </span>
+                                            </th>
+                                            {days.map((d, i) => {
+                                                const cell = visible.filter((s) => s.date === d && s.caregiverIds.includes(r.id)).sort((x, y) => x.shiftStart.localeCompare(y.shiftStart));
+                                                return (
+                                                    <td key={d} className={cn("group border-l border-[var(--crm-border)] p-1.5 align-top", d === today && "bg-[color-mix(in_oklab,var(--crm-primary-soft)_45%,transparent)]")}>
+                                                        <div className="flex h-full min-h-[3.75rem] flex-col gap-1.5">
+                                                            {cell.map((s) => chip(s))}
+                                                            <button
+                                                                type="button"
+                                                                disabled={noClients}
+                                                                onClick={() => openNew(d, r.id)}
+                                                                aria-label={`Add shift for ${r.name} on ${DAY_LONG[i]} ${dayLabel(d)}`}
+                                                                className={cn(
+                                                                    "crm-focus flex flex-1 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-[var(--crm-hover)] hover:text-text-primary focus-visible:bg-[var(--crm-hover)]",
+                                                                    cell.length ? "min-h-6 opacity-0 focus-visible:opacity-100 group-hover:opacity-100" : "min-h-[3.75rem]",
+                                                                )}
+                                                            >
+                                                                <span aria-hidden="true" className={cn(cell.length === 0 && "group-hover:hidden")}>{cell.length ? "" : "–"}</span>
+                                                                <Plus className={cn("h-4 w-4", cell.length === 0 && "hidden group-hover:block")} aria-hidden="true" />
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                );
+                                            })}
+                                        </tr>
+                                    );
+                                })}
+                                {rows.length === 0 && (
+                                    <tr className="border-t border-[var(--crm-border)]"><td colSpan={8} className="px-5 py-8 text-center text-sm text-text-muted">No staff match “{search}”.</td></tr>
+                                )}
+                                <tr className="border-t border-[var(--crm-border)] bg-[var(--crm-subtle)]">
+                                    <th scope="row" className="px-5 py-3 text-left align-middle !normal-case !tracking-normal">
+                                        <span className="flex items-center gap-3">
+                                            <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--crm-amber-soft)] text-[var(--crm-amber)]"><Inbox className="h-[18px] w-[18px]" /></span>
+                                            <span>
+                                                <span className="block text-[15px] font-semibold text-text-primary">Open shifts</span>
+                                                <span className="block text-sm font-normal text-text-muted">Unassigned</span>
+                                            </span>
+                                        </span>
+                                    </th>
+                                    {days.map((d) => (
+                                        <td key={d} className="border-l border-[var(--crm-border)] p-1.5 align-top">
+                                            <div className="flex min-h-[3.75rem] flex-col gap-1.5">{openShifts.filter((s) => s.date === d).map((s) => chip(s))}</div>
+                                        </td>
+                                    ))}
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+
+                {/* List by day */}
+                {!loading && (
+                    <div className={cn("border-t border-[var(--crm-border)]", view === "grid" && "md:hidden")}>
                         {days.map((d, i) => {
-                            const list = visible.filter((s) => s.date === d).sort((a, b) => a.shiftStart.localeCompare(b.shiftStart));
+                            const q = search.trim().toLowerCase();
+                            const list = visible
+                                .filter((s) => s.date === d && (!q || s.caregiverIds.some((id) => nameOf(id).toLowerCase().includes(q))))
+                                .sort((x, y) => x.shiftStart.localeCompare(y.shiftStart));
                             return (
-                                <section key={d} aria-label={`${DAY_NAMES[i]} ${dayLabel(d)}`} className="flex flex-col md:min-h-[320px]">
-                                    <header className={cn("flex items-baseline justify-between border-b border-[var(--crm-border)] px-3 py-2.5", d === today ? "bg-[var(--crm-primary-soft)]" : "bg-[var(--crm-subtle)]")}>
-                                        <span className="crm-eyebrow">{DAY_NAMES[i]}{d === today ? " · today" : ""}</span>
-                                        <span className={cn("text-sm font-semibold tabular-nums", d === today ? "text-brand-primary" : "text-text-primary")}>{Number(d.slice(8))}</span>
-                                    </header>
-                                    <div className="flex-1 space-y-2 p-2">
-                                        {list.map((s) => (
-                                            <button
-                                                key={s.shiftId}
-                                                type="button"
-                                                onClick={() => openEdit(s)}
-                                                className={cn(
-                                                    "crm-focus block w-full rounded-lg p-2.5 text-left transition-[border-color,box-shadow] duration-150",
-                                                    "border border-[var(--crm-border)] border-l-[3px] bg-surface-card shadow-[var(--crm-shadow-sm)] hover:border-[var(--crm-border-strong)] hover:shadow-[var(--crm-shadow-md)]", STATUS_EDGE[s.status],
-                                                    s.status === "cancelled" && "opacity-60",
-                                                )}
-                                            >
-                                                <span className="flex items-center justify-between gap-1 text-xs tabular-nums text-text-muted">
-                                                    <span>{clock(s.shiftStart, tz)}–{clock(s.shiftEnd, tz)}</span>
-                                                    {s.seriesId && <Repeat className="h-3 w-3 shrink-0" aria-label="Recurring" />}
-                                                </span>
-                                                <span className="mt-1 block truncate text-sm font-semibold text-text-primary">{clientName.get(s.clientId) || s.clientId}</span>
-                                                <span className="block truncate text-xs text-text-secondary">
-                                                    {s.caregiverIds.length ? s.caregiverIds.map(nameOf).join(", ") : "No caregiver"}
-                                                </span>
-                                                <span className="mt-2 flex flex-wrap gap-1">
-                                                    <span className={cn("crm-pill", STATUS_STYLE[s.status])}>{s.statusLabel}</span>
-                                                    {(s.lateIn || s.lateOut) && <span className="crm-pill crm-pill--amber">Late</span>}
-                                                    {s.overdueClockIn && <span className="crm-pill crm-pill--red">Not clocked in</span>}
-                                                </span>
-                                            </button>
-                                        ))}
-                                        <button
-                                            type="button"
-                                            disabled={clients.length === 0}
-                                            onClick={() => openNew(d)}
-                                            aria-label={`Add shift on ${DAY_NAMES[i]} ${dayLabel(d)}`}
-                                            className="crm-btn crm-btn-ghost w-full justify-center py-1.5 text-xs text-text-muted"
-                                        >
-                                            + Add
+                                <section key={d} aria-label={`${DAY_LONG[i]}, ${dayLabel(d)}`} className="border-b border-[var(--crm-border)] p-4 last:border-b-0 md:p-5">
+                                    <div className="mb-3 flex items-center justify-between gap-3">
+                                        <h3 className="text-[15px] font-semibold text-text-primary">
+                                            {DAY_LONG[i]}, {dayLabel(d)}
+                                            {d === today && <span className="crm-pill crm-pill--amber ml-2 align-middle">Today</span>}
+                                        </h3>
+                                        <button type="button" disabled={noClients} onClick={() => openNew(d)} className="crm-btn crm-btn-ghost min-h-8 px-2.5 py-1">
+                                            <Plus className="h-4 w-4" /> Add
                                         </button>
                                     </div>
+                                    {list.length === 0
+                                        ? <p className="text-sm text-text-muted">No shifts.</p>
+                                        : <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">{list.map((s) => chip(s, true))}</div>}
                                 </section>
                             );
                         })}
                     </div>
+                )}
+
+                {/* Legend */}
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--crm-border)] px-5 py-3.5 text-sm text-text-secondary">
+                    {LEGEND.map((k) => (
+                        <span key={k} className="inline-flex items-center gap-2"><span aria-hidden="true" className={cn("h-2.5 w-2.5 rounded-full", STATUS[k].dot)} />{STATUS[k].label}</span>
+                    ))}
+                    <span className="ml-auto text-text-muted">Times in {tz.replace(/_/g, " ")}</span>
                 </div>
-            )}
-            <p className="text-xs text-text-muted">Times shown in {tz.replace(/_/g, " ")}.</p>
+            </div>
 
             {/* Create / edit */}
             {form && editing && (
@@ -370,8 +469,10 @@ export function ScheduleTab() {
                     size="lg"
                     busy={saving}
                     onClose={close}
-                    title={current ? (clientName.get(current.clientId) || "Shift") : "New shift"}
-                    description={current ? `${current.shiftId} · ${current.statusLabel}${current.seriesId ? " · recurring" : ""}` : "One-off, or repeating weekly"}
+                    title={current ? "Edit shift" : "Add shift"}
+                    description={current
+                        ? `${current.shiftId} · ${current.statusLabel}${current.seriesId ? " · part of a recurring shift" : ""}`
+                        : "Assign caregivers now, or leave the shift open to fill later."}
                     footer={(
                         <>
                             {current && !current.locked && (
@@ -383,84 +484,101 @@ export function ScheduleTab() {
                                     {current.status === "verified" && <button type="button" className="crm-btn crm-btn-secondary" disabled={saving} onClick={() => act("unverify")}>Undo verified</button>}
                                 </div>
                             )}
-                            <button type="button" className="crm-btn crm-btn-ghost" onClick={close} disabled={saving}>Close</button>
+                            <button type="button" className="crm-btn crm-btn-secondary" onClick={close} disabled={saving}>Close</button>
                             {!readOnly && (issues ? (
                                 <button type="button" className="crm-btn crm-btn-primary" disabled={saving} onClick={() => save(true)}>
                                     {saving && <Loader2 className="h-4 w-4 animate-spin" />} Schedule anyway
                                 </button>
                             ) : (
                                 <button type="button" className="crm-btn crm-btn-primary" disabled={saving || !canSave} onClick={() => save()}>
-                                    {saving && <Loader2 className="h-4 w-4 animate-spin" />} {current ? "Save changes" : form.repeat ? "Create recurring shift" : "Create shift"}
+                                    {saving && <Loader2 className="h-4 w-4 animate-spin" />} {current ? "Save shift" : form.repeat ? "Create recurring shift" : "Create shift"}
                                 </button>
                             ))}
                         </>
                     )}
                 >
-                    <fieldset disabled={readOnly || saving} className="grid grid-cols-1 gap-4 sm:grid-cols-6">
-                        {current?.locked && <p className="text-sm text-text-muted sm:col-span-6">This shift has been invoiced and can no longer be changed.</p>}
-                        {current?.status === "cancelled" && <p className="text-sm text-text-muted sm:col-span-6">Cancelled{current.cancelReason ? `: ${current.cancelReason}` : ""}. Restore it to make changes.</p>}
+                    <fieldset disabled={readOnly || saving} className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+                        {current?.locked && <p className="rounded-xl bg-[var(--crm-gray-soft)] px-3.5 py-2.5 text-sm text-text-secondary sm:col-span-2">This shift has been invoiced and can no longer be changed.</p>}
+                        {current?.status === "cancelled" && <p className="rounded-xl bg-[var(--crm-gray-soft)] px-3.5 py-2.5 text-sm text-text-secondary sm:col-span-2">Cancelled{current.cancelReason ? `: ${current.cancelReason}` : ""}. Restore it to make changes.</p>}
 
                         {current?.seriesId && !readOnly && (
-                            <div className="sm:col-span-6">
-                                <span className="crm-label">Apply changes to</span>
-                                <div className="flex flex-wrap gap-2">
-                                    {([["one", "This shift only"], ["following", "This and following shifts"]] as const).map(([v, label]) => (
-                                        <button key={v} type="button" aria-pressed={form.scope === v} onClick={() => patch({ scope: v })}
-                                            className={cn("crm-btn", form.scope === v ? "crm-btn-secondary border-[var(--crm-primary)] text-brand-primary" : "crm-btn-secondary")}>{label}</button>
+                            <div className="sm:col-span-2">
+                                <span className="crm-label" id="sf-scope">Apply changes to</span>
+                                <div role="radiogroup" aria-labelledby="sf-scope" className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--crm-gray-soft)] p-1">
+                                    {([["one", "This shift only"], ["following", "This and following"]] as const).map(([v, label]) => (
+                                        <button key={v} type="button" role="radio" aria-checked={form.scope === v} onClick={() => patch({ scope: v })}
+                                            className={cn("crm-focus rounded-lg px-3 py-2 text-sm font-semibold transition-colors", form.scope === v ? "bg-surface-card text-text-primary shadow-[var(--crm-shadow-sm)]" : "text-text-secondary hover:text-text-primary")}>{label}</button>
                                     ))}
                                 </div>
                             </div>
                         )}
 
-                        <div className="sm:col-span-6">
-                            <label htmlFor="sf-client" className="crm-label">Client</label>
-                            <select id="sf-client" className="crm-input" value={form.clientId} onChange={(e) => patch({ clientId: e.target.value })}>
-                                {clients.map((c) => <option key={c.clientId} value={c.clientId}>{c.name}</option>)}
-                            </select>
-                        </div>
                         <div className="sm:col-span-2">
+                            <label htmlFor="sf-client" className="crm-label">Client</label>
+                            <Select id="sf-client" value={form.clientId} onChange={(v) => patch({ clientId: v })} options={clientOptions} placeholder="Choose a client" disabled={readOnly || saving} />
+                        </div>
+                        <div>
+                            <label htmlFor="sf-caregivers" className="crm-label">Caregivers</label>
+                            <MultiSelect id="sf-caregivers" value={form.caregiverIds} onChange={(v) => patch({ caregiverIds: v })} options={staffOptions} placeholder="Leave open" disabled={readOnly || saving} />
+                            {form.caregiverIds.length === 0 && <p className="crm-hint">Saved as an open shift until someone is assigned.</p>}
+                        </div>
+                        <div>
+                            <label htmlFor="sf-followers" className="crm-label">Followers</label>
+                            <MultiSelect id="sf-followers" value={form.followerIds} onChange={(v) => patch({ followerIds: v })} options={staffOptions} placeholder="None" disabled={readOnly || saving} />
+                            <p className="crm-hint">Kept informed, not scheduled.</p>
+                        </div>
+
+                        <div>
                             <label htmlFor="sf-date" className="crm-label">{form.repeat ? "Starts on" : "Date"}</label>
                             <input id="sf-date" type="date" className="crm-input" value={form.date} disabled={started || form.scope === "following"} onChange={(e) => patch({ date: e.target.value })} />
                         </div>
-                        <div className="sm:col-span-2">
-                            <label htmlFor="sf-start" className="crm-label">Start</label>
+                        <div>
+                            <label htmlFor="sf-title" className="crm-label">Shift label</label>
+                            <input id="sf-title" className="crm-input" placeholder="e.g. Morning care" value={form.title} onChange={(e) => patch({ title: e.target.value })} />
+                        </div>
+                        <div>
+                            <label htmlFor="sf-start" className="crm-label">Start time</label>
                             <input id="sf-start" type="time" className="crm-input" value={form.startTime} disabled={started} onChange={(e) => patch({ startTime: e.target.value })} />
                         </div>
-                        <div className="sm:col-span-2">
-                            <label htmlFor="sf-end" className="crm-label">End</label>
+                        <div>
+                            <label htmlFor="sf-end" className="crm-label">End time</label>
                             <input id="sf-end" type="time" className="crm-input" value={form.endTime} disabled={started} onChange={(e) => patch({ endTime: e.target.value })} />
-                            {form.endTime && form.startTime && form.endTime <= form.startTime && <p className="mt-1 text-xs text-text-muted">Ends the next day.</p>}
+                            {form.endTime && form.startTime && form.endTime <= form.startTime && <p className="crm-hint">Ends the next day.</p>}
                         </div>
 
                         {editing === "new" && (
-                            <div className="sm:col-span-6">
-                                <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-text-primary">
-                                    <input type="checkbox" className="h-4 w-4 accent-[var(--crm-primary)]" checked={form.repeat} onChange={(e) => patch({ repeat: e.target.checked })} />
-                                    <Repeat className="h-4 w-4 text-text-muted" aria-hidden="true" /> Repeat weekly
+                            <div className="rounded-xl border border-[var(--crm-border)] sm:col-span-2">
+                                <label className="flex cursor-pointer items-center gap-3 px-4 py-3">
+                                    <input type="checkbox" className="h-4 w-4 accent-[var(--crm-primary-hover)]" checked={form.repeat} onChange={(e) => patch({ repeat: e.target.checked })} />
+                                    <span className="flex-1">
+                                        <span className="block text-sm font-semibold text-text-primary">Repeat weekly</span>
+                                        <span className="block text-sm text-text-muted">Creates this shift on the days you pick, six weeks ahead.</span>
+                                    </span>
+                                    <Repeat className="h-4 w-4 text-text-muted" aria-hidden="true" />
                                 </label>
                                 {form.repeat && (
-                                    <div className="mt-3 grid grid-cols-1 gap-4 rounded-lg border border-[var(--crm-border)] bg-[var(--crm-subtle)] p-3 sm:grid-cols-6">
-                                        <div className="sm:col-span-6">
-                                            <span className="crm-label">On these days</span>
-                                            <div className="flex flex-wrap gap-1.5">
+                                    <div className="grid grid-cols-1 gap-x-4 gap-y-4 border-t border-[var(--crm-border)] bg-[var(--crm-subtle)] p-4 sm:grid-cols-2">
+                                        <div className="sm:col-span-2">
+                                            <span className="crm-label" id="sf-days">On these days</span>
+                                            <div role="group" aria-labelledby="sf-days" className="grid grid-cols-7 gap-1.5">
                                                 {DAY_NAMES.map((n, i) => {
                                                     const on = form.weekdays.includes(i);
                                                     return (
-                                                        <button key={n} type="button" aria-pressed={on}
+                                                        <button key={n} type="button" aria-pressed={on} aria-label={DAY_LONG[i]}
                                                             onClick={() => patch({ weekdays: on ? form.weekdays.filter((x) => x !== i) : [...form.weekdays, i].sort() })}
-                                                            className={cn("crm-btn px-3 py-1.5", on ? "crm-btn-primary" : "crm-btn-secondary")}>{n}</button>
+                                                            className={cn("crm-focus rounded-lg border py-2 text-sm font-semibold transition-colors",
+                                                                on ? "border-transparent bg-[var(--crm-primary)] text-[var(--crm-on-primary)]" : "border-[var(--crm-border-strong)] bg-surface-card text-text-secondary hover:bg-[var(--crm-hover)]")}>{n}</button>
                                                     );
                                                 })}
                                             </div>
                                         </div>
-                                        <div className="sm:col-span-3">
+                                        <div>
                                             <label htmlFor="sf-interval" className="crm-label">Every</label>
-                                            <select id="sf-interval" className="crm-input" value={form.intervalWeeks} onChange={(e) => patch({ intervalWeeks: e.target.value })}>
-                                                <option value="1">Week</option><option value="2">2 weeks</option><option value="3">3 weeks</option><option value="4">4 weeks</option>
-                                            </select>
+                                            <Select id="sf-interval" value={form.intervalWeeks} onChange={(v) => patch({ intervalWeeks: v })}
+                                                options={[{ value: "1", label: "Week" }, { value: "2", label: "2 weeks" }, { value: "3", label: "3 weeks" }, { value: "4", label: "4 weeks" }]} />
                                         </div>
-                                        <div className="sm:col-span-3">
-                                            <label htmlFor="sf-until" className="crm-label">Until (optional)</label>
+                                        <div>
+                                            <label htmlFor="sf-until" className="crm-label">Until <span className="font-normal text-text-muted">(optional)</span></label>
                                             <input id="sf-until" type="date" className="crm-input" value={form.endDate} min={form.date} onChange={(e) => patch({ endDate: e.target.value })} />
                                         </div>
                                     </div>
@@ -468,33 +586,26 @@ export function ScheduleTab() {
                             </div>
                         )}
 
-                        <StaffPicker label="Caregivers" staff={activeStaff} nameOf={nameOf} selected={form.caregiverIds} onToggle={(id) => toggleId("caregiverIds", id)} empty="Leave empty to save as Unassigned." />
-                        <StaffPicker label="Followers (notified, not scheduled)" staff={activeStaff} nameOf={nameOf} selected={form.followerIds} onToggle={(id) => toggleId("followerIds", id)} />
-
-                        <div className="sm:col-span-6">
-                            <label htmlFor="sf-title" className="crm-label">Title (optional)</label>
-                            <input id="sf-title" className="crm-input" value={form.title} onChange={(e) => patch({ title: e.target.value })} />
+                        <div>
+                            <label htmlFor="sf-check" className="crm-label">Daily goals</label>
+                            <textarea id="sf-check" rows={4} className="crm-input" placeholder="One task per line" value={form.checklist} onChange={(e) => patch({ checklist: e.target.value })} />
                         </div>
-                        <div className="sm:col-span-3">
-                            <label htmlFor="sf-check" className="crm-label">Daily goals / tasks, one per line</label>
-                            <textarea id="sf-check" rows={4} className="crm-input" value={form.checklist} onChange={(e) => patch({ checklist: e.target.value })} />
-                        </div>
-                        <div className="sm:col-span-3">
+                        <div>
                             <label htmlFor="sf-notes" className="crm-label">Notes</label>
                             <textarea id="sf-notes" rows={4} className="crm-input" value={form.notes} onChange={(e) => patch({ notes: e.target.value })} />
                         </div>
-                        <div className="sm:col-span-3">
-                            <label htmlFor="sf-bill" className="crm-label">Bill rate ($/h) — blank uses the client&apos;s rate</label>
-                            <input id="sf-bill" type="number" min="0" step="0.01" className="crm-input" value={form.billRate} onChange={(e) => patch({ billRate: e.target.value })} />
+                        <div>
+                            <label htmlFor="sf-bill" className="crm-label">Bill rate <span className="font-normal text-text-muted">($ per hour)</span></label>
+                            <input id="sf-bill" type="number" min="0" step="0.01" inputMode="decimal" className="crm-input" placeholder="Client's rate" value={form.billRate} onChange={(e) => patch({ billRate: e.target.value })} />
                         </div>
-                        <div className="sm:col-span-3">
-                            <label htmlFor="sf-pay" className="crm-label">Pay rate ($/h) — blank uses the caregiver&apos;s rate</label>
-                            <input id="sf-pay" type="number" min="0" step="0.01" className="crm-input" value={form.payRate} onChange={(e) => patch({ payRate: e.target.value })} />
+                        <div>
+                            <label htmlFor="sf-pay" className="crm-label">Pay rate <span className="font-normal text-text-muted">($ per hour)</span></label>
+                            <input id="sf-pay" type="number" min="0" step="0.01" inputMode="decimal" className="crm-input" placeholder="Caregiver's rate" value={form.payRate} onChange={(e) => patch({ payRate: e.target.value })} />
                         </div>
                     </fieldset>
 
                     {issues && (
-                        <div role="alert" className="mt-4 rounded-lg border border-[color-mix(in_oklab,var(--crm-amber)_35%,transparent)] bg-[var(--crm-amber-soft)] p-4 text-sm">
+                        <div role="alert" className="mt-5 rounded-xl border border-[color-mix(in_oklab,var(--crm-amber)_35%,transparent)] bg-[var(--crm-amber-soft)] p-4 text-sm">
                             <p className="flex items-center gap-2 font-semibold text-[var(--crm-amber)]"><AlertTriangle className="h-4 w-4" /> Check before scheduling</p>
                             <ul className="mt-2 list-disc space-y-1 pl-5 text-text-secondary">
                                 {issues.overtime.map((o) => (
@@ -508,44 +619,32 @@ export function ScheduleTab() {
                                     </li>
                                 ))}
                             </ul>
-                            <p className="mt-2 text-text-muted">Change the shift, or choose “Schedule anyway”.</p>
+                            <p className="mt-2 text-text-secondary">Change the shift, or choose “Schedule anyway”.</p>
                         </div>
                     )}
-                    {formError && <p role="alert" className="mt-4 text-sm text-[var(--crm-red)]">{formError}</p>}
+                    {formError && <p role="alert" className="mt-5 rounded-xl bg-[var(--crm-red-soft)] px-3.5 py-2.5 text-sm text-[var(--crm-red)]">{formError}</p>}
                 </Dialog>
             )}
         </div>
     );
 }
 
-function Stat({ label, value, sub, warn = false, className }: { label: string; value: string; sub: string; warn?: boolean; className?: string }) {
-    return (
-        <div className={cn("crm-card p-5", className)}>
-            <p className="crm-eyebrow">{label}</p>
-            <p className={cn("mt-2 text-2xl font-semibold tracking-tight tabular-nums", warn ? "text-[var(--crm-amber)]" : "text-text-primary")}>{value}</p>
-            <p className="mt-1 text-xs text-text-muted">{sub}</p>
-        </div>
-    );
-}
+const TONE = {
+    amber: "bg-[var(--crm-amber-soft)] text-[var(--crm-amber)]",
+    violet: "bg-[var(--crm-violet-soft)] text-[var(--crm-violet)]",
+    blue: "bg-[var(--crm-blue-soft)] text-[var(--crm-blue)]",
+    red: "bg-[var(--crm-red-soft)] text-[var(--crm-red)]",
+} as const;
 
-function StaffPicker({ label, staff, nameOf, selected, onToggle, empty }: {
-    label: string; staff: StaffRow[]; nameOf: (id: string) => string; selected: string[]; onToggle: (id: string) => void; empty?: string;
-}) {
-    // Someone already on the shift stays listed even if they were deactivated since.
-    const ids = Array.from(new Set([...staff.map((s) => String(s.staffid)), ...selected]));
+function Stat({ icon: Icon, tone, label, value, sub }: { icon: LucideIcon; tone: keyof typeof TONE; label: string; value: string; sub: string }) {
     return (
-        <div className="sm:col-span-3">
-            <span className="crm-label">{label}</span>
-            <div className="max-h-36 space-y-0.5 overflow-y-auto rounded-lg border border-[var(--border-input)] bg-bg-input p-1.5">
-                {ids.length === 0 && <p className="px-2 py-1 text-xs text-text-muted">No active staff.</p>}
-                {ids.map((id) => (
-                    <label key={id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm text-text-primary hover:bg-[var(--crm-hover)]">
-                        <input type="checkbox" className="h-4 w-4 accent-[var(--crm-primary)]" checked={selected.includes(id)} onChange={() => onToggle(id)} />
-                        <span className="truncate">{nameOf(id)}</span>
-                    </label>
-                ))}
+        <div className="crm-card flex items-start justify-between gap-3 p-5">
+            <div className="min-w-0">
+                <p className="text-sm font-semibold text-text-secondary">{label}</p>
+                <p className="mt-1 text-3xl font-bold tracking-tight tabular-nums text-text-primary">{value}</p>
+                <p className="mt-1 text-sm text-text-muted">{sub}</p>
             </div>
-            {empty && selected.length === 0 && <p className="mt-1 text-xs text-text-muted">{empty}</p>}
+            <span aria-hidden="true" className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", TONE[tone])}><Icon className="h-[18px] w-[18px]" /></span>
         </div>
     );
 }

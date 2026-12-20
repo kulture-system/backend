@@ -17,32 +17,42 @@ interface Props {
 }
 
 /**
- * Modal dialog: dimmed backdrop, bordered panel, quick fade-up. Closes on Escape or backdrop click, moves focus
- * into the panel on open and returns it to the trigger on close.
+ * Modal dialog: dimmed backdrop, bordered panel, quick fade-up. Closes on
+ * Escape or backdrop click, moves focus into the panel when it opens and
+ * returns it to the trigger when it closes.
  */
 export function Dialog({ open, title, description, onClose, busy = false, size = "md", children, footer }: Props) {
     const titleId = useId();
     const panelRef = useRef<HTMLDivElement>(null);
+
+    // Callers usually pass a fresh `onClose` each render. Reading it and `busy`
+    // through refs keeps the effect below tied to `open` alone — otherwise it
+    // re-ran on every keystroke in the form and pulled focus out of the field
+    // being typed in.
+    const onCloseRef = useRef(onClose);
+    const busyRef = useRef(busy);
+    useEffect(() => { onCloseRef.current = onClose; busyRef.current = busy; });
 
     useEffect(() => {
         if (!open) return;
         const previous = document.activeElement as HTMLElement | null;
         panelRef.current?.focus();
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === "Escape" && !busy) onClose();
+            // A dropdown inside the dialog handles its own Escape and marks it.
+            if (e.key === "Escape" && !e.defaultPrevented && !busyRef.current) onCloseRef.current();
         };
         window.addEventListener("keydown", onKey);
         return () => {
             window.removeEventListener("keydown", onKey);
             previous?.focus?.();
         };
-    }, [open, busy, onClose]);
+    }, [open]);
 
     if (!open) return null;
     return (
         <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(16,24,40,0.55)] p-0 sm:items-center sm:p-4"
-            onClick={busy ? undefined : onClose}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(38,34,32,0.55)] p-0 sm:items-center sm:p-6"
+            onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
         >
             <div
                 ref={panelRef}
@@ -50,24 +60,22 @@ export function Dialog({ open, title, description, onClose, busy = false, size =
                 aria-modal="true"
                 aria-labelledby={titleId}
                 tabIndex={-1}
-                onClick={(e) => e.stopPropagation()}
                 className={cn(
-                    "crm-enter flex max-h-[92vh] w-full flex-col rounded-t-xl bg-surface-modal outline-none sm:rounded-xl",
-                    "border border-[var(--crm-border)] shadow-[var(--crm-shadow-lg)]",
-                    size === "lg" ? "sm:max-w-3xl" : "sm:max-w-xl",
+                    "crm-enter flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-[var(--crm-border)] bg-surface-modal shadow-[var(--crm-shadow-lg)] outline-none sm:rounded-2xl",
+                    size === "lg" ? "sm:max-w-2xl" : "sm:max-w-lg",
                 )}
             >
-                <div className="flex items-start justify-between gap-4 border-b border-border-modal px-5 py-4">
+                <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-6">
                     <div className="min-w-0">
-                        <h2 id={titleId} className="text-base font-semibold tracking-tight text-text-primary">{title}</h2>
-                        {description && <p className="mt-0.5 text-xs text-text-muted">{description}</p>}
+                        <h2 id={titleId} className="text-xl font-bold tracking-tight text-text-primary">{title}</h2>
+                        {description && <p className="mt-1 text-sm text-text-secondary">{description}</p>}
                     </div>
-                    <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="crm-btn crm-btn-ghost -mr-2 px-2">
+                    <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="crm-btn crm-btn-secondary crm-btn-icon shrink-0">
                         <X className="h-4 w-4" />
                     </button>
                 </div>
-                <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-                {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-modal px-5 py-3">{footer}</div>}
+                <div className="flex-1 overflow-y-auto px-6 py-4">{children}</div>
+                {footer && <div className="flex flex-wrap items-center justify-end gap-2 px-6 pb-6 pt-2">{footer}</div>}
             </div>
         </div>
     );

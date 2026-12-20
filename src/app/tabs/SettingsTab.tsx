@@ -223,12 +223,6 @@ export function SettingsTab() {
 
     return (
         <div className="space-y-6 max-w-4xl">
-            {/* Header */}
-            <div className="border-b border-sidebar-border pb-3">
-                <h2 className="text-xl font-bold tracking-tight text-text-primary">System Settings</h2>
-                <p className="text-xs text-text-muted mt-1">Configure global synchronization parameters, schedules, and developer settings.</p>
-            </div>
-
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Sync Schedule Card */}
                 <div className="crm-card border border-sidebar-border rounded-2xl p-5 shadow-sm space-y-4">

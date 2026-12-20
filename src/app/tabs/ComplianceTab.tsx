@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ShieldCheck, Users, SlidersHorizontal, Archive } from "lucide-react";
+import { Users, SlidersHorizontal, Archive } from "lucide-react";
 import { StaffComplianceTable } from "./compliance/StaffComplianceTable";
 import { RequirementsManager } from "./compliance/RequirementsManager";
 import { RetentionManager } from "./compliance/RetentionManager";
@@ -29,14 +29,6 @@ export function ComplianceTab() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-primary-muted text-brand-primary border border-brand-primary/20 text-xs font-bold uppercase tracking-widest">
-          <ShieldCheck className="h-3.5 w-3.5" /> Compliance
-        </div>
-        <p className="mt-3 text-sm text-text-secondary max-w-2xl">
-          Track each staff member&apos;s compliance status, and configure the requirement catalog.
-        </p>
-      </div>
 
       {/* Scrolls sideways instead of forcing the page wide when the three labels
           don't fit (narrow phones); the negative margin keeps the scroll area
