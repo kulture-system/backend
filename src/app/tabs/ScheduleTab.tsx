@@ -22,7 +22,7 @@ import { addDays, toZonedParts, weekStartOf, zonedDateKey } from "@/lib/scheduli
 type Status = "unassigned" | "scheduled" | "in_progress" | "missed" | "complete" | "verified" | "cancelled";
 
 interface Shift {
-    shiftId: string; clientId: string; seriesId: string | null; date: string; shiftStart: string; shiftEnd: string; hours: number;
+    shiftId: string; clientId: string; seriesId: string | null; taskId: string | null; date: string; shiftStart: string; shiftEnd: string; hours: number;
     caregiverIds: string[]; followerIds: string[]; title: string; notes: string;
     checklist: Array<{ id: string; description: string; done: boolean }>;
     billRateCents: number | null; payRateCents: number | null;
@@ -30,6 +30,10 @@ interface Shift {
     clockedInAt: string | null; clockedOutAt: string | null; cancelReason: string | null; locked: boolean;
 }
 interface ClientRow { clientId: string; name: string; status: string }
+interface TaskRow {
+    taskId: string; title: string; clientId: string | null; checklist: string[]; notes?: string;
+    billRateCents: number | null; payRateCents: number | null; active: boolean;
+}
 interface StaffRow { staffid: string; firstname?: string; lastname?: string; active?: string | number | boolean }
 interface Issues {
     overtime: Array<{ caregiverId: string; week: string; existingHours: number; projectedHours: number; limit: number }>;
@@ -37,7 +41,7 @@ interface Issues {
 }
 
 interface Form {
-    clientId: string; date: string; startTime: string; endTime: string;
+    clientId: string; taskId: string; date: string; startTime: string; endTime: string;
     caregiverIds: string[]; followerIds: string[];
     title: string; notes: string; checklist: string; billRate: string; payRate: string;
     repeat: boolean; weekdays: number[]; intervalWeeks: string; endDate: string;
@@ -89,6 +93,7 @@ export function ScheduleTab() {
     const [shifts, setShifts] = useState<Shift[]>([]);
     const [clients, setClients] = useState<ClientRow[]>([]);
     const [staff, setStaff] = useState<StaffRow[]>([]);
+    const [tasks, setTasks] = useState<TaskRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [clientFilter, setClientFilter] = useState("");
@@ -122,6 +127,7 @@ export function ScheduleTab() {
     useEffect(() => { loadShifts(); }, [loadShifts]);
     useEffect(() => {
         fetch("/api/admin/clients", { cache: "no-store" }).then((r) => r.json()).then((d) => setClients(d.clients || [])).catch(() => {});
+        fetch("/api/admin/care-tasks", { cache: "no-store" }).then((r) => r.json()).then((d) => setTasks(d.tasks || [])).catch(() => {});
         fetch("/api/staff", { cache: "no-store" }).then((r) => r.json()).then((d) => setStaff(Array.isArray(d) ? d : d.staff || [])).catch(() => {});
     }, []);
 
@@ -164,7 +170,7 @@ export function ScheduleTab() {
     const openNew = (date: string, caregiverId?: string) => {
         setIssues(null); setFormError(null);
         setForm({
-            clientId: clientFilter || (clients.find((c) => c.status === "active") || clients[0])?.clientId || "", date, startTime: "09:00", endTime: "17:00",
+            clientId: clientFilter || (clients.find((c) => c.status === "active") || clients[0])?.clientId || "", taskId: "", date, startTime: "09:00", endTime: "17:00",
             caregiverIds: caregiverId ? [caregiverId] : [], followerIds: [],
             title: "", notes: "", checklist: "", billRate: "", payRate: "",
             repeat: false, weekdays: [new Date(`${date}T12:00:00Z`).getUTCDay()], intervalWeeks: "1", endDate: "", scope: "one",
@@ -174,7 +180,7 @@ export function ScheduleTab() {
     const openEdit = (s: Shift) => {
         setIssues(null); setFormError(null);
         setForm({
-            clientId: s.clientId, date: s.date, startTime: clock24(s.shiftStart, tz), endTime: clock24(s.shiftEnd, tz),
+            clientId: s.clientId, taskId: s.taskId || "", date: s.date, startTime: clock24(s.shiftStart, tz), endTime: clock24(s.shiftEnd, tz),
             caregiverIds: s.caregiverIds, followerIds: s.followerIds,
             title: s.title, notes: s.notes, checklist: s.checklist.map((c) => c.description).join("\n"),
             billRate: dollars(s.billRateCents), payRate: dollars(s.payRateCents),
@@ -207,23 +213,26 @@ export function ScheduleTab() {
     const save = (confirmed = false) => {
         if (!form || !editing) return;
         const lines = form.checklist.split("\n").map((l) => l.trim()).filter(Boolean);
+        // With a task attached, goals, notes and rates are the task's; they are only sent for a standalone shift.
+        const own = form.taskId ? {} : { notes: form.notes, billRateCents: toCents(form.billRate), payRateCents: toCents(form.payRate) };
         const shared = {
-            clientId: form.clientId, caregiverIds: form.caregiverIds, followerIds: form.followerIds,
-            title: form.title, notes: form.notes, billRateCents: toCents(form.billRate), payRateCents: toCents(form.payRate),
+            clientId: form.clientId, taskId: form.taskId || null, caregiverIds: form.caregiverIds, followerIds: form.followerIds,
+            title: form.title, ...own,
             ...(confirmed ? { allowOvertime: true, allowDoubleBooking: true } : {}),
         };
+        const goals = <T,>(value: T) => (form.taskId ? {} : { checklist: value });
         if (editing === "new") {
             if (form.repeat) {
                 return send("/api/admin/shift-series", "POST", {
-                    ...shared, checklist: lines, weekdays: form.weekdays, startTime: form.startTime, endTime: form.endTime,
+                    ...shared, ...goals(lines), weekdays: form.weekdays, startTime: form.startTime, endTime: form.endTime,
                     intervalWeeks: Number(form.intervalWeeks) || 1, startDate: form.date, endDate: form.endDate || null,
                 });
             }
-            return send("/api/admin/shifts", "POST", { ...shared, checklist: lines, date: form.date, startTime: form.startTime, endTime: form.endTime });
+            return send("/api/admin/shifts", "POST", { ...shared, ...goals(lines), date: form.date, startTime: form.startTime, endTime: form.endTime });
         }
         if (editing.seriesId && form.scope === "following") {
             return send(`/api/admin/shift-series/${editing.seriesId}`, "PATCH", {
-                ...shared, checklist: lines, startTime: form.startTime, endTime: form.endTime, effectiveFrom: editing.date,
+                ...shared, ...goals(lines), startTime: form.startTime, endTime: form.endTime, effectiveFrom: editing.date,
             });
         }
         // Keep ticks on checklist items whose wording did not change.
@@ -231,7 +240,7 @@ export function ScheduleTab() {
         const timeChanged = form.date !== editing.date || form.startTime !== clock24(editing.shiftStart, tz) || form.endTime !== clock24(editing.shiftEnd, tz);
         return send(`/api/admin/shifts/${editing.shiftId}`, "PATCH", {
             ...shared,
-            checklist: lines.map((description) => ({ description, done: done.get(description) === true })),
+            ...goals(lines.map((description) => ({ description, done: done.get(description) === true }))),
             ...(timeChanged ? { date: form.date, startTime: form.startTime, endTime: form.endTime } : {}),
         });
     };
@@ -252,6 +261,16 @@ export function ScheduleTab() {
         const ids = new Set([...activeStaff.map((s) => String(s.staffid)), ...(form?.caregiverIds ?? []), ...(form?.followerIds ?? [])]);
         return Array.from(ids).map((id) => ({ value: id, label: nameOf(id) })).sort((x, y) => x.label.localeCompare(y.label));
     }, [activeStaff, form?.caregiverIds, form?.followerIds, nameOf]);
+
+    // Tasks that fit the chosen client: its own and the general ones (plus whatever is already attached).
+    const taskOptions = useMemo(() => [
+        { value: "", label: "No task — standalone shift" },
+        ...tasks
+            .filter((t) => t.taskId === form?.taskId || (t.active && (!t.clientId || t.clientId === form?.clientId)))
+            .map((t) => ({ value: t.taskId, label: t.title, hint: t.taskId })),
+    ], [tasks, form?.taskId, form?.clientId]);
+    const task = tasks.find((t) => t.taskId === form?.taskId) || null;
+    const rate = (c: number | null) => (c ? `$${(c / 100).toFixed(2)}/hr` : null);
 
     const noClients = clients.length === 0;
     const openShifts = visible.filter((s) => s.caregiverIds.length === 0);
@@ -471,7 +490,7 @@ export function ScheduleTab() {
                     onClose={close}
                     title={current ? "Edit shift" : "Add shift"}
                     description={current
-                        ? `${current.shiftId} · ${current.statusLabel}${current.seriesId ? " · part of a recurring shift" : ""}`
+                        ? `${current.shiftId} · ${current.statusLabel}${current.taskId ? "" : " · Standalone"}${current.seriesId ? " · part of a recurring shift" : ""}`
                         : "Assign caregivers now, or leave the shift open to fill later."}
                     footer={(
                         <>
@@ -515,7 +534,20 @@ export function ScheduleTab() {
 
                         <div className="sm:col-span-2">
                             <label htmlFor="sf-client" className="crm-label">Client</label>
-                            <Select id="sf-client" value={form.clientId} onChange={(v) => patch({ clientId: v })} options={clientOptions} placeholder="Choose a client" disabled={readOnly || saving} />
+                            <Select
+                                id="sf-client"
+                                value={form.clientId}
+                                // A task tied to another client cannot follow the shift to this one.
+                                onChange={(v) => patch({ clientId: v, taskId: task?.clientId && task.clientId !== v ? "" : form.taskId })}
+                                options={clientOptions}
+                                placeholder="Choose a client"
+                                disabled={readOnly || saving}
+                            />
+                        </div>
+                        <div className="sm:col-span-2">
+                            <label htmlFor="sf-task" className="crm-label">Task</label>
+                            <Select id="sf-task" value={form.taskId} onChange={(v) => patch({ taskId: v })} options={taskOptions} disabled={readOnly || saving} />
+                            {!form.taskId && <p className="crm-hint">Standalone: set this shift&apos;s own goals, notes and rates below. Attach a task to reuse them across shifts.</p>}
                         </div>
                         <div>
                             <label htmlFor="sf-caregivers" className="crm-label">Caregivers</label>
@@ -586,22 +618,46 @@ export function ScheduleTab() {
                             </div>
                         )}
 
-                        <div>
-                            <label htmlFor="sf-check" className="crm-label">Daily goals</label>
-                            <textarea id="sf-check" rows={4} className="crm-input" placeholder="One task per line" value={form.checklist} onChange={(e) => patch({ checklist: e.target.value })} />
-                        </div>
-                        <div>
-                            <label htmlFor="sf-notes" className="crm-label">Notes</label>
-                            <textarea id="sf-notes" rows={4} className="crm-input" value={form.notes} onChange={(e) => patch({ notes: e.target.value })} />
-                        </div>
-                        <div>
-                            <label htmlFor="sf-bill" className="crm-label">Bill rate <span className="font-normal text-text-muted">($ per hour)</span></label>
-                            <input id="sf-bill" type="number" min="0" step="0.01" inputMode="decimal" className="crm-input" placeholder="Client's rate" value={form.billRate} onChange={(e) => patch({ billRate: e.target.value })} />
-                        </div>
-                        <div>
-                            <label htmlFor="sf-pay" className="crm-label">Pay rate <span className="font-normal text-text-muted">($ per hour)</span></label>
-                            <input id="sf-pay" type="number" min="0" step="0.01" inputMode="decimal" className="crm-input" placeholder="Caregiver's rate" value={form.payRate} onChange={(e) => patch({ payRate: e.target.value })} />
-                        </div>
+                        {task ? (
+                            <div className="rounded-xl border border-[var(--crm-border)] bg-[var(--crm-subtle)] p-4 text-sm sm:col-span-2">
+                                <p className="font-semibold text-text-primary">From the task “{task.title}”</p>
+                                <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                                    <div>
+                                        <dt className="text-text-muted">Daily goals</dt>
+                                        <dd className="mt-1 text-text-primary">
+                                            {task.checklist.length
+                                                ? <ul className="list-disc space-y-0.5 pl-5">{task.checklist.map((g) => <li key={g}>{g}</li>)}</ul>
+                                                : "None"}
+                                        </dd>
+                                    </div>
+                                    <div className="space-y-3">
+                                        <div><dt className="text-text-muted">Bill rate</dt><dd className="mt-1 text-text-primary">{rate(task.billRateCents) ?? "Client's rate"}</dd></div>
+                                        <div><dt className="text-text-muted">Pay rate</dt><dd className="mt-1 text-text-primary">{rate(task.payRateCents) ?? "Caregiver's rate"}</dd></div>
+                                    </div>
+                                    {task.notes && <div className="sm:col-span-2"><dt className="text-text-muted">Notes</dt><dd className="mt-1 whitespace-pre-wrap text-text-primary">{task.notes}</dd></div>}
+                                </dl>
+                                <p className="mt-3 text-text-muted">Edit these on the Tasks screen; every shift that has not started picks up the change.</p>
+                            </div>
+                        ) : (
+                            <>
+                            <div>
+                                <label htmlFor="sf-check" className="crm-label">Daily goals</label>
+                                <textarea id="sf-check" rows={4} className="crm-input" placeholder="One task per line" value={form.checklist} onChange={(e) => patch({ checklist: e.target.value })} />
+                            </div>
+                            <div>
+                                <label htmlFor="sf-notes" className="crm-label">Notes</label>
+                                <textarea id="sf-notes" rows={4} className="crm-input" value={form.notes} onChange={(e) => patch({ notes: e.target.value })} />
+                            </div>
+                            <div>
+                                <label htmlFor="sf-bill" className="crm-label">Bill rate <span className="font-normal text-text-muted">($ per hour)</span></label>
+                                <input id="sf-bill" type="number" min="0" step="0.01" inputMode="decimal" className="crm-input" placeholder="Client's rate" value={form.billRate} onChange={(e) => patch({ billRate: e.target.value })} />
+                            </div>
+                            <div>
+                                <label htmlFor="sf-pay" className="crm-label">Pay rate <span className="font-normal text-text-muted">($ per hour)</span></label>
+                                <input id="sf-pay" type="number" min="0" step="0.01" inputMode="decimal" className="crm-input" placeholder="Caregiver's rate" value={form.payRate} onChange={(e) => patch({ payRate: e.target.value })} />
+                            </div>
+                            </>
+                        )}
                     </fieldset>
 
                     {issues && (

@@ -10,6 +10,7 @@
  *   Shift      SH-000012   (one scheduled visit; Perfex "task")
  *   Series     SS-000012   (a recurring shift pattern)
  *   TimeEntry  TE-000012   (one clock-in/clock-out; Perfex "timesheet")
+ *   CareTask   TK-000012   (reusable goals, notes and rates that shifts attach to)
  */
 import { getNextSequence, reserveSequence } from '@/models/Counter';
 
@@ -19,6 +20,7 @@ export const ENTITY_PREFIX = {
     shift: 'SH',
     shiftSeries: 'SS',
     timeEntry: 'TE',
+    careTask: 'TK',
 } as const;
 
 export type EntityKind = keyof typeof ENTITY_PREFIX;

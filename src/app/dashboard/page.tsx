@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   LogOut, Users, UsersRound, Building2, ClipboardList, Briefcase, Settings,
   Menu, X, Sun, Moon, Loader2, LayoutDashboard, ShieldCheck, UserCheck, ChevronRight,
-  CalendarDays, HeartHandshake, FolderKanban, type LucideIcon,
+  CalendarDays, HeartHandshake, FolderKanban, ListChecks, type LucideIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/crm/PageHeader";
 
 import { ScheduleTab } from "../tabs/ScheduleTab";
 import { ClientsTab } from "../tabs/ClientsTab";
+import { CareTasksTab } from "../tabs/CareTasksTab";
 import { StaffTab } from "../tabs/StaffTab";
 import { CustomersTab } from "../tabs/CustomersTab";
 import { ContactsTab } from "../tabs/ContactsTab";
@@ -25,7 +26,7 @@ import { OverviewTab } from "../tabs/OverviewTab";
 import { ComplianceTab } from "../tabs/ComplianceTab";
 import { OnboardingTab } from "../tabs/OnboardingTab";
 
-type TabOption = "overview" | "schedule" | "clients" | "staff" | "customers" | "contacts" | "tasks" | "projects" | "jobs" | "onboarding" | "compliance" | "settings";
+type TabOption = "overview" | "schedule" | "care-tasks" | "clients" | "staff" | "customers" | "contacts" | "tasks" | "projects" | "jobs" | "onboarding" | "compliance" | "settings";
 
 interface NavItem { id: TabOption; label: string; icon: LucideIcon; description: string }
 
@@ -40,6 +41,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { id: "overview", label: "Overview", icon: LayoutDashboard, description: "Staffing, clients and open work at a glance." },
       { id: "schedule", label: "Schedule", icon: CalendarDays, description: "Plan the week, assign shifts and keep caregiver hours in check." },
+      { id: "care-tasks", label: "Tasks", icon: ListChecks, description: "Reusable goals, notes and rates that shifts attach to." },
       { id: "clients", label: "Clients", icon: HeartHandshake, description: "The people receiving care, and the contracts they are billed under." },
       { id: "staff", label: "Staff", icon: Users, description: "Team directory and app access" },
       { id: "compliance", label: "Compliance", icon: ShieldCheck, description: "Requirements and credentials" },
@@ -58,7 +60,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { id: "customers", label: "Customers", icon: Building2, description: "Customer accounts synced from Perfex" },
       { id: "contacts", label: "Contacts", icon: UsersRound, description: "Contact records synced from Perfex" },
       { id: "projects", label: "Projects", icon: FolderKanban, description: "Projects synced from Perfex" },
-      { id: "tasks", label: "Tasks", icon: ClipboardList, description: "Tasks and service reports synced from Perfex" },
+      { id: "tasks", label: "Perfex tasks", icon: ClipboardList, description: "Tasks and service reports synced from Perfex" },
     ],
   },
   {
@@ -252,6 +254,7 @@ export default function Dashboard() {
             <PageHeader eyebrow={group.label} title={active.label} description={active.description} />
             {activeTab === "overview" && <OverviewTab />}
             {activeTab === "schedule" && <ScheduleTab />}
+            {activeTab === "care-tasks" && <CareTasksTab />}
             {activeTab === "clients" && <ClientsTab />}
             {activeTab === "staff" && <StaffTab />}
             {activeTab === "customers" && <CustomersTab />}

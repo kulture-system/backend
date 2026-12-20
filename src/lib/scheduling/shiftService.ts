@@ -10,6 +10,8 @@ import Client from '@/models/Client';
 import Staff from '@/models/Staff';
 import Settings from '@/models/Settings';
 import { nextEntityId, nextEntityIds } from '@/lib/entityIds';
+import CareTask from '@/models/CareTask';
+import { applyTaskToInput, taskProblem, type TaskValues } from './taskRules';
 import { DEFAULT_TIMEZONE, addDays, atLocalTime, isDateKey, parseClock, zonedDateKey } from '@/lib/scheduling/time';
 import { expandSeries, validatePattern, type SeriesPattern } from '@/lib/scheduling/recurrence';
 import { overlaps, overtimeWarnings, round2, shiftHours, type OvertimeWarning } from '@/lib/scheduling/hours';
@@ -63,6 +65,9 @@ export function serializeShift(s: Obj, now: Date = new Date()) {
         shiftId: s.shiftId,
         clientId: s.clientId,
         seriesId: s.seriesId ?? null,
+        taskId: s.taskId ?? null,
+        /** No task: goals, notes and rates are this shift's own. */
+        standalone: !s.taskId,
         date: s.date,
         shiftStart: s.shiftStart,
         shiftEnd: s.shiftEnd,
@@ -238,11 +243,28 @@ function checklistFrom(v: unknown, existing: ShiftDocument['checklist'] = []) {
         .filter((c) => c.description !== '');
 }
 
+/**
+ * Resolve the task a shift or series will be attached to and fold its values
+ * into the request (see taskRules). `input.taskId`: a task ID attaches,
+ * null/'' detaches, undefined keeps `currentTaskId`.
+ */
+async function withTask(input: Obj, clientId: string, currentTaskId: string | null, currentTitle = ''): Promise<{ input: Obj; taskId: string | null }> {
+    const taskId = input.taskId === undefined ? currentTaskId : (input.taskId ? String(input.taskId) : null);
+    if (!taskId) return { input, taskId: null };
+    const task = (await CareTask.findOne({ taskId }).lean()) as unknown as TaskValues | null;
+    if (!task) throw new ShiftError(404, 'task_not_found', `No task with ID ${taskId}.`);
+    const attaching = taskId !== currentTaskId;
+    const problem = taskProblem(task, clientId, attaching);
+    if (problem) throw new ShiftError(400, 'task_not_usable', problem);
+    return { input: applyTaskToInput(input, task, attaching, currentTitle), taskId };
+}
+
 // ── One-off shifts ─────────────────────────────────────────────────────────
 
-export async function createShift(input: Obj, by: string) {
+export async function createShift(rawInput: Obj, by: string) {
     const tz = await getBusinessTimezone();
-    const client = await requireClient(input.clientId);
+    const client = await requireClient(rawInput.clientId);
+    const { input, taskId } = await withTask(rawInput, String(client.clientId), null);
     const times = shiftTimes(input.date, input.startTime, input.endTime, tz);
     const caregiverIds = idList(input.caregiverIds, 'caregiverIds');
     const followerIds = idList(input.followerIds, 'followerIds');
@@ -254,6 +276,7 @@ export async function createShift(input: Obj, by: string) {
     const doc = await Shift.create({
         shiftId: await nextEntityId('shift'),
         clientId: client.clientId,
+        taskId,
         ...times,
         caregiverIds,
         followerIds,
@@ -269,7 +292,8 @@ export async function createShift(input: Obj, by: string) {
     return { shift: serializeShift(doc.toObject() as unknown as Obj), issues };
 }
 
-export async function updateShift(shiftId: string, input: Obj, by: string) {
+export async function updateShift(shiftId: string, rawInput: Obj, by: string) {
+    let input = rawInput;
     const tz = await getBusinessTimezone();
     const shift = await Shift.findOne({ shiftId });
     if (!shift) throw new ShiftError(404, 'shift_not_found', `No shift with ID ${shiftId}.`);
@@ -307,6 +331,12 @@ export async function updateShift(shiftId: string, input: Obj, by: string) {
         rescheduled = true;
     }
     if (input.clientId !== undefined) shift.clientId = String((await requireClient(input.clientId)).clientId);
+
+    // Attach, detach or keep the task; from here `input` carries the task's
+    // goals, notes and rates when it is newly attached, and none otherwise.
+    const tasked = await withTask(input, String(shift.clientId), shift.taskId ?? null, shift.title ?? '');
+    input = tasked.input;
+    shift.taskId = tasked.taskId;
 
     let reassigned = false;
     if (input.caregiverIds !== undefined) {
@@ -360,6 +390,7 @@ function shiftsForSeries(series: Obj, from: string, to: string, tz: string) {
     return expandSeries(patternOf(series), from, to, tz).map((o) => ({
         seriesId: String(series.seriesId),
         clientId: String(series.clientId),
+        taskId: (series.taskId as string | null) ?? null,
         date: o.date,
         shiftStart: o.shiftStart,
         shiftEnd: o.shiftEnd,
@@ -451,9 +482,10 @@ function seriesFields(input: Obj, existing?: ShiftSeriesDocument) {
     };
 }
 
-export async function createSeries(input: Obj, by: string) {
+export async function createSeries(rawInput: Obj, by: string) {
     const tz = await getBusinessTimezone();
-    const client = await requireClient(input.clientId);
+    const client = await requireClient(rawInput.clientId);
+    const { input, taskId } = await withTask(rawInput, String(client.clientId), null);
     const pattern = seriesFields(input);
     const caregiverIds = idList(input.caregiverIds, 'caregiverIds');
     const followerIds = idList(input.followerIds, 'followerIds');
@@ -461,6 +493,7 @@ export async function createSeries(input: Obj, by: string) {
 
     const fields = {
         clientId: String(client.clientId),
+        taskId,
         ...pattern,
         caregiverIds,
         followerIds,
@@ -489,7 +522,8 @@ export async function createSeries(input: Obj, by: string) {
  * their own are replaced to match; everything earlier is left as it was.
  * `{ action: 'end' }` stops the series from that day instead.
  */
-export async function updateSeries(seriesId: string, input: Obj, by: string) {
+export async function updateSeries(seriesId: string, rawInput: Obj, by: string) {
+    let input = rawInput;
     const tz = await getBusinessTimezone();
     const series = await ShiftSeries.findOne({ seriesId });
     if (!series) throw new ShiftError(404, 'series_not_found', `No recurring shift with ID ${seriesId}.`);
@@ -515,6 +549,10 @@ export async function updateSeries(seriesId: string, input: Obj, by: string) {
         return { series: series.toObject(), shiftsRemoved: removed.deletedCount, shiftsCreated: 0, issues: { overtime: [], doubleBooked: [] } };
     }
 
+    const tasked = await withTask(input, String(series.clientId), series.taskId ?? null, String(series.title ?? ''));
+    input = tasked.input;
+    const taskId = tasked.taskId;
+
     const pattern = seriesFields(input, series);
     const caregiverIds = input.caregiverIds === undefined ? series.caregiverIds : idList(input.caregiverIds, 'caregiverIds');
     const followerIds = input.followerIds === undefined ? series.followerIds : idList(input.followerIds, 'followerIds');
@@ -524,6 +562,7 @@ export async function updateSeries(seriesId: string, input: Obj, by: string) {
         ...pattern,
         seriesId,
         clientId: series.clientId,
+        taskId,
         caregiverIds,
         followerIds,
         title: input.title === undefined ? series.title : String(input.title).trim(),

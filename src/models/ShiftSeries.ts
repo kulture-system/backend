@@ -8,6 +8,8 @@ import mongoose from 'mongoose';
 export interface ShiftSeriesDocument extends mongoose.Document {
     seriesId: string; // SS-000012
     clientId: string;
+    /** The task every shift of this series is attached to, if any. */
+    taskId?: string | null;
     title?: string;
     /** 0 = Sunday … 6 = Saturday */
     weekdays: number[];
@@ -34,6 +36,7 @@ const ShiftSeriesSchema = new mongoose.Schema<ShiftSeriesDocument>(
     {
         seriesId: { type: String, required: true, unique: true },
         clientId: { type: String, required: true, index: true },
+        taskId: { type: String, default: null },
         title: { type: String, trim: true },
         weekdays: { type: [Number], required: true },
         startTime: { type: String, required: true },

@@ -1,0 +1,239 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ListChecks, Loader2, Pencil, Plus, Search } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Dialog } from "@/components/crm/Dialog";
+import { Select } from "@/components/crm/Select";
+
+/**
+ * Tasks: reusable daily goals, notes and rates. A shift attached to a task
+ * takes those from it, so the same task can be scheduled many times for
+ * different caregivers; a shift with no task is standalone and carries its
+ * own. These are the app's records, separate from the synced Perfex tasks.
+ */
+
+interface Task {
+    taskId: string; title: string; clientId: string | null; checklist: string[]; notes?: string;
+    billRateCents: number | null; payRateCents: number | null; billable: boolean; active: boolean; shiftCount: number;
+}
+interface ClientRow { clientId: string; name: string }
+interface Form { title: string; clientId: string; checklist: string; notes: string; billRate: string; payRate: string; billable: string; active: string }
+
+const EMPTY: Form = { title: "", clientId: "", checklist: "", notes: "", billRate: "", payRate: "", billable: "yes", active: "yes" };
+const dollars = (cents: number | null) => (cents ? (cents / 100).toFixed(2) : "");
+const toCents = (v: string) => (v.trim() === "" ? null : Math.round(parseFloat(v) * 100));
+const rate = (cents: number | null, fallback: string) => (cents ? `$${(cents / 100).toFixed(2)}/hr` : <span className="text-text-muted">{fallback}</span>);
+
+export function CareTasksTab() {
+    const [tasks, setTasks] = useState<Task[]>([]);
+    const [clients, setClients] = useState<ClientRow[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [search, setSearch] = useState("");
+    const [clientFilter, setClientFilter] = useState("");
+
+    const [editing, setEditing] = useState<Task | "new" | null>(null);
+    const [form, setForm] = useState<Form>(EMPTY);
+    const [saving, setSaving] = useState(false);
+    const [formError, setFormError] = useState<string | null>(null);
+    const [notice, setNotice] = useState<string | null>(null);
+
+    const load = useCallback(async () => {
+        setError(null);
+        try {
+            const [t, c] = await Promise.all([
+                fetch("/api/admin/care-tasks", { cache: "no-store" }).then((r) => r.json()),
+                fetch("/api/admin/clients", { cache: "no-store" }).then((r) => r.json()),
+            ]);
+            if (t.error || c.error) throw new Error(t.error || c.error);
+            setTasks(t.tasks || []);
+            setClients(c.clients || []);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not load tasks.");
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => { load(); }, [load]);
+
+    const clientName = useMemo(() => new Map(clients.map((c) => [c.clientId, c.name])), [clients]);
+    const clientOptions = useMemo(() => clients.map((c) => ({ value: c.clientId, label: c.name, hint: c.clientId })), [clients]);
+    const q = search.trim().toLowerCase();
+    const shown = tasks.filter((t) =>
+        (!clientFilter || t.clientId === clientFilter || !t.clientId)
+        && (!q || `${t.title} ${t.taskId} ${t.checklist.join(" ")}`.toLowerCase().includes(q)));
+
+    const open = (t: Task | null) => {
+        setFormError(null);
+        setForm(t ? {
+            title: t.title, clientId: t.clientId || "", checklist: t.checklist.join("\n"), notes: t.notes || "",
+            billRate: dollars(t.billRateCents), payRate: dollars(t.payRateCents), billable: t.billable ? "yes" : "no", active: t.active ? "yes" : "no",
+        } : { ...EMPTY, clientId: clientFilter });
+        setEditing(t ?? "new");
+    };
+    const patch = (p: Partial<Form>) => setForm((f) => ({ ...f, ...p }));
+    const current = editing && editing !== "new" ? editing : null;
+
+    const save = async () => {
+        setSaving(true);
+        setFormError(null);
+        try {
+            const res = await fetch(`/api/admin/care-tasks${current ? `/${current.taskId}` : ""}`, {
+                method: current ? "PATCH" : "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    title: form.title, clientId: form.clientId || null,
+                    checklist: form.checklist.split("\n").map((l) => l.trim()).filter(Boolean),
+                    notes: form.notes, billRateCents: toCents(form.billRate), payRateCents: toCents(form.payRate),
+                    billable: form.billable !== "no", active: form.active !== "no",
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || "Could not save the task.");
+            setEditing(null);
+            setNotice(current
+                ? `Saved “${form.title}”.${data.shiftsUpdated ? ` ${data.shiftsUpdated} upcoming shift${data.shiftsUpdated === 1 ? "" : "s"} updated to match.` : ""}`
+                : `Created “${form.title}”. Attach it to a shift from the Schedule.`);
+            await load();
+        } catch (err) {
+            setFormError(err instanceof Error ? err.message : "Could not save the task.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <div className="relative w-full sm:w-60">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+                        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search tasks" aria-label="Search tasks" className="crm-input min-h-10 py-1.5 pl-9" />
+                    </div>
+                    <Select ariaLabel="Filter by client" className="min-h-10 w-full py-1.5 sm:w-56" value={clientFilter} onChange={setClientFilter}
+                        options={[{ value: "", label: "All clients" }, ...clientOptions]} />
+                </div>
+                <button type="button" className="crm-btn crm-btn-primary" onClick={() => open(null)}>
+                    <Plus className="h-4 w-4" /> New task
+                </button>
+            </div>
+
+            {notice && <p role="status" className="rounded-xl bg-[var(--crm-green-soft)] px-4 py-2.5 text-sm text-[var(--crm-green)]">{notice}</p>}
+            {loading && <div className="flex justify-center py-20"><Loader2 className="h-7 w-7 animate-spin text-[var(--crm-accent-text)]" /></div>}
+            {error && <p role="alert" className="crm-card p-4 text-sm text-[var(--crm-red)]">{error}</p>}
+
+            {!loading && !error && (shown.length === 0 ? (
+                <div className="crm-card flex flex-col items-center px-6 py-14 text-center">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--crm-primary-soft)] text-[var(--crm-accent-text)]"><ListChecks className="h-5 w-5" /></div>
+                    <h3 className="mt-4 text-base font-semibold text-text-primary">{tasks.length === 0 ? "No tasks yet" : "No tasks match"}</h3>
+                    <p className="mt-1 max-w-md text-sm text-text-muted">
+                        {tasks.length === 0
+                            ? "A task holds the daily goals, notes and rates for a kind of visit. Create one, then attach it to as many shifts as you need."
+                            : "Try a different search or client."}
+                    </p>
+                </div>
+            ) : (
+                <div className="crm-card overflow-hidden overflow-x-auto">
+                    <table className="crm-rows w-full min-w-[960px] text-left text-[15px]">
+                        <thead className="border-b border-[var(--crm-border)]">
+                            <tr>
+                                {["Task", "Client", "Daily goals", "Bill rate", "Pay rate", "Shifts", "Status", ""].map((h) => (
+                                    <th key={h} scope="col" aria-label={h || "Actions"} className="px-5 py-3">{h}</th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--crm-border)]">
+                            {shown.map((t) => (
+                                <tr key={t.taskId} className={cn("transition-colors", !t.active && "opacity-70")}>
+                                    <td className="px-5 py-3.5">
+                                        <p className="font-semibold text-text-primary">{t.title}</p>
+                                        <p className="text-xs text-text-muted">{t.taskId}</p>
+                                    </td>
+                                    <td className="px-5 py-3.5 text-text-secondary">
+                                        {t.clientId ? (clientName.get(t.clientId) || t.clientId) : <span className="crm-pill">Any client</span>}
+                                    </td>
+                                    <td className="max-w-xs px-5 py-3.5 text-text-secondary">
+                                        {t.checklist.length
+                                            ? <span className="line-clamp-2" title={t.checklist.join("\n")}>{t.checklist.join(" · ")}</span>
+                                            : <span className="text-text-muted">—</span>}
+                                    </td>
+                                    <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">{rate(t.billRateCents, "Client's rate")}</td>
+                                    <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">{rate(t.payRateCents, "Caregiver's rate")}</td>
+                                    <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">{t.shiftCount}</td>
+                                    <td className="px-5 py-3.5"><span className={cn("crm-pill", t.active && "crm-pill--green")}>{t.active ? "Active" : "Inactive"}</span></td>
+                                    <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                                        <button type="button" className="crm-btn crm-btn-ghost" onClick={() => open(t)} aria-label={`Edit ${t.title}`}>
+                                            <Pencil className="h-3.5 w-3.5" /> Edit
+                                        </button>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            ))}
+
+            <Dialog
+                open={!!editing}
+                size="lg"
+                busy={saving}
+                onClose={() => setEditing(null)}
+                title={current ? "Edit task" : "New task"}
+                description={current
+                    ? `${current.taskId} · used by ${current.shiftCount} shift${current.shiftCount === 1 ? "" : "s"}. Changes reach shifts that have not started.`
+                    : "Goals, notes and rates set here are shared by every shift attached to this task."}
+                footer={(
+                    <>
+                        <button type="button" className="crm-btn crm-btn-secondary" onClick={() => setEditing(null)} disabled={saving}>Cancel</button>
+                        <button type="button" className="crm-btn crm-btn-primary" onClick={save} disabled={saving || !form.title.trim()}>
+                            {saving && <Loader2 className="h-4 w-4 animate-spin" />} {current ? "Save task" : "Create task"}
+                        </button>
+                    </>
+                )}
+            >
+                <form className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (form.title.trim()) save(); }}>
+                    <div className="sm:col-span-2">
+                        <label htmlFor="tk-title" className="crm-label">Task name</label>
+                        <input id="tk-title" className="crm-input" placeholder="e.g. Morning personal care" value={form.title} onChange={(e) => patch({ title: e.target.value })} />
+                    </div>
+                    <div className={cn(!current && "sm:col-span-2")}>
+                        <label htmlFor="tk-client" className="crm-label">For client</label>
+                        <Select id="tk-client" value={form.clientId} onChange={(v) => patch({ clientId: v })} options={[{ value: "", label: "Any client" }, ...clientOptions]} />
+                        <p className="crm-hint">Leave on “Any client” to reuse this task everywhere.</p>
+                    </div>
+                    {current && (
+                        <div>
+                            <label htmlFor="tk-active" className="crm-label">Status</label>
+                            <Select id="tk-active" value={form.active} onChange={(v) => patch({ active: v })} options={[{ value: "yes", label: "Active" }, { value: "no", label: "Inactive" }]} />
+                            <p className="crm-hint">Inactive tasks cannot be picked for new shifts.</p>
+                        </div>
+                    )}
+                    <div>
+                        <label htmlFor="tk-goals" className="crm-label">Daily goals</label>
+                        <textarea id="tk-goals" rows={5} className="crm-input" placeholder="One goal per line" value={form.checklist} onChange={(e) => patch({ checklist: e.target.value })} />
+                    </div>
+                    <div>
+                        <label htmlFor="tk-notes" className="crm-label">Notes</label>
+                        <textarea id="tk-notes" rows={5} className="crm-input" value={form.notes} onChange={(e) => patch({ notes: e.target.value })} />
+                    </div>
+                    <div>
+                        <label htmlFor="tk-bill" className="crm-label">Bill rate <span className="font-normal text-text-muted">($ per hour)</span></label>
+                        <input id="tk-bill" type="number" min="0" step="0.01" inputMode="decimal" className="crm-input" placeholder="Client's rate" value={form.billRate} onChange={(e) => patch({ billRate: e.target.value })} />
+                    </div>
+                    <div>
+                        <label htmlFor="tk-pay" className="crm-label">Pay rate <span className="font-normal text-text-muted">($ per hour)</span></label>
+                        <input id="tk-pay" type="number" min="0" step="0.01" inputMode="decimal" className="crm-input" placeholder="Caregiver's rate" value={form.payRate} onChange={(e) => patch({ payRate: e.target.value })} />
+                    </div>
+                    <label className="flex cursor-pointer items-center gap-3 sm:col-span-2">
+                        <input type="checkbox" className="h-4 w-4 accent-[var(--crm-primary-hover)]" checked={form.billable !== "no"} onChange={(e) => patch({ billable: e.target.checked ? "yes" : "no" })} />
+                        <span className="text-sm font-medium text-text-primary">Billable to the client</span>
+                    </label>
+                    {formError && <p role="alert" className="rounded-xl bg-[var(--crm-red-soft)] px-3.5 py-2.5 text-sm text-[var(--crm-red)] sm:col-span-2">{formError}</p>}
+                    <button type="submit" className="hidden" aria-hidden="true" tabIndex={-1} />
+                </form>
+            </Dialog>
+        </div>
+    );
+}

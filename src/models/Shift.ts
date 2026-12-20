@@ -16,6 +16,8 @@ export interface ShiftChecklistItem {
 export interface ShiftDocument extends mongoose.Document {
     shiftId: string; // SH-000012
     clientId: string; // CL-…
+    /** The task this shift is attached to; null = a standalone shift with its own goals, notes and rates. */
+    taskId?: string | null;
     /** The recurring pattern this shift came from, if any. */
     seriesId?: string | null;
     /** The calendar day (business timezone) the shift starts on: YYYY-MM-DD. */
@@ -67,6 +69,7 @@ const ShiftSchema = new mongoose.Schema<ShiftDocument>(
     {
         shiftId: { type: String, required: true, unique: true },
         clientId: { type: String, required: true, index: true },
+        taskId: { type: String, default: null, index: true },
         seriesId: { type: String, default: null },
         date: { type: String, required: true },
         shiftStart: { type: Date, required: true, index: true },

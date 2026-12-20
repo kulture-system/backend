@@ -1,0 +1,48 @@
+import mongoose from 'mongoose';
+
+/**
+ * CareTask — a reusable piece of work that shifts can be attached to: its
+ * daily goals, notes and hourly rates are defined once here and shared by
+ * every shift that uses it, whoever works it. A shift with no task is
+ * "standalone" and carries its own goals, notes and rates instead.
+ *
+ * The app's own record (collection `caretasks`); Perfex "tasks" keep syncing
+ * into `tasks` untouched while both systems are in use.
+ */
+export interface CareTaskDocument extends mongoose.Document {
+    taskId: string; // TK-000012
+    title: string;
+    /** The client this task is for; null = usable for any client. */
+    clientId?: string | null;
+    /** Daily goals / ADLs, copied onto each attached shift to be ticked off. */
+    checklist: string[];
+    notes?: string;
+    /** Hourly rates in cents; null = use the client / caregiver default. */
+    billRateCents?: number | null;
+    payRateCents?: number | null;
+    billable: boolean;
+    /** Inactive tasks stay on their existing shifts but cannot be picked for new ones. */
+    active: boolean;
+    createdBy?: string;
+    updatedBy?: string;
+}
+
+const CareTaskSchema = new mongoose.Schema<CareTaskDocument>(
+    {
+        taskId: { type: String, required: true, unique: true },
+        title: { type: String, required: true, trim: true },
+        clientId: { type: String, default: null, index: true },
+        checklist: { type: [String], default: [] },
+        notes: { type: String },
+        billRateCents: { type: Number, default: null },
+        payRateCents: { type: Number, default: null },
+        billable: { type: Boolean, default: true },
+        active: { type: Boolean, default: true },
+        createdBy: { type: String },
+        updatedBy: { type: String },
+    },
+    { timestamps: true },
+);
+
+export default (mongoose.models.CareTask as mongoose.Model<CareTaskDocument>)
+    || mongoose.model<CareTaskDocument>('CareTask', CareTaskSchema);
