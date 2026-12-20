@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-    AlertTriangle, CalendarDays, CircleAlert, Inbox, LayoutGrid, List, Loader2, Plus, Repeat, Search, Users,
+    AlertTriangle, CalendarDays, CircleAlert, Inbox, LayoutGrid, List, ListChecks, Loader2, Plus, Repeat, Search, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/crm/Dialog";
@@ -12,9 +12,10 @@ import { WeekNav, dayLabel } from "@/components/crm/WeekNav";
 import { addDays, toZonedParts, weekStartOf, zonedDateKey } from "@/lib/scheduling/time";
 
 /**
- * The week's shifts (the app's own SH-… records). The grid has one row per
- * caregiver and one column per day, with a last row for shifts nobody is
- * assigned to yet; the list groups the same shifts by day. Create one-off or
+ * The week's shifts (the app's own SH-… records), three ways: a grid with one
+ * row per caregiver (and a last row for shifts nobody is assigned to yet), a
+ * grid with one row per task (and a last row for standalone shifts), and a
+ * list by day. Create one-off or
  * weekly recurring shifts, reassign, cancel and verify. Overtime (over 40
  * scheduled hours in a week) and double-booking are refused by the server
  * until the scheduler confirms, so the warning is shown here first.
@@ -95,7 +96,7 @@ export function ScheduleTab() {
     const [error, setError] = useState<string | null>(null);
     const [clientFilter, setClientFilter] = useState("");
     const [search, setSearch] = useState("");
-    const [view, setView] = useState<"grid" | "list">("grid");
+    const [view, setView] = useState<"grid" | "tasks" | "list">("grid");
 
     const [editing, setEditing] = useState<Shift | "new" | null>(null);
     const [form, setForm] = useState<Form | null>(null);
@@ -166,10 +167,12 @@ export function ScheduleTab() {
     }, [live]);
 
     // ── Dialog ──────────────────────────────────────────────────────────
-    const openNew = (date: string, caregiverId?: string) => {
+    const openNew = (date: string, caregiverId?: string, taskId = "") => {
         setIssues(null); setFormError(null);
+        // A task that belongs to one client brings that client with it.
+        const taskClient = tasks.find((t) => t.taskId === taskId)?.clientId;
         setForm({
-            clientId: clientFilter || (clients.find((c) => c.status === "active") || clients[0])?.clientId || "", taskId: "", date, startTime: "09:00", endTime: "17:00",
+            clientId: taskClient || clientFilter || (clients.find((c) => c.status === "active") || clients[0])?.clientId || "", taskId, date, startTime: "09:00", endTime: "17:00",
             caregiverIds: caregiverId ? [caregiverId] : [], followerIds: [],
             title: "", notes: "", checklist: "", billRate: "", payRate: "",
             repeat: false, weekdays: [new Date(`${date}T12:00:00Z`).getUTCDay()], intervalWeeks: "1", endDate: "", scope: "one",
@@ -303,6 +306,65 @@ export function ScheduleTab() {
         );
     };
 
+    // Rows of whichever grid is showing. Both grids share one table: only who
+    // (or what) each row stands for differs.
+    interface GridRow { key: string; name: string; sub: string; alert?: boolean; /** An active task nobody is scheduled on this week. */ idle?: boolean; avatar: ReactNode; shifts: Shift[]; add?: (date: string) => void; subtle?: boolean }
+    const hoursOf = (list: Shift[]) => list.filter((s) => s.status !== "cancelled").reduce((t, s) => t + s.hours, 0);
+    const countLine = (list: Shift[]) => `${list.length} shift${list.length === 1 ? "" : "s"} · ${hoursOf(list).toFixed(1)} h`;
+    const circle = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full";
+    const q = search.trim().toLowerCase();
+
+    const caregiverRows: GridRow[] = [
+        ...rows.map((r): GridRow => {
+            const hours = stats.perCaregiver.get(r.id) || 0;
+            return {
+                key: r.id, name: r.name, sub: `${hours.toFixed(1)} h${hours > WEEKLY_LIMIT ? " · over 40" : ""}`, alert: hours > WEEKLY_LIMIT,
+                avatar: <span aria-hidden="true" className={cn(circle, "bg-[var(--crm-gray-soft)] text-sm font-bold text-text-secondary")}>{initialsOf(r.name)}</span>,
+                shifts: visible.filter((s) => s.caregiverIds.includes(r.id)),
+                add: (d) => openNew(d, r.id),
+            };
+        }),
+        {
+            key: "open", name: "Open shifts", sub: "Unassigned", subtle: true, shifts: openShifts,
+            avatar: <span aria-hidden="true" className={cn(circle, "bg-[var(--crm-amber-soft)] text-[var(--crm-amber)]")}><Inbox className="h-[18px] w-[18px]" /></span>,
+        },
+    ];
+
+    // By task: every task with a shift this week, then the tasks that could be used
+    // (for the filtered client, if one is chosen), then the shifts with no task.
+    const taskIdsInWeek = new Set(visible.map((s) => s.taskId).filter((id): id is string => !!id));
+    const taskRows: GridRow[] = [
+        ...[
+            ...tasks.filter((t) => taskIdsInWeek.has(t.taskId) || (t.active && (!clientFilter || taskFits(t, clientFilter)))),
+            // A shift whose task is not in the list (not loaded yet) still gets its row.
+            ...Array.from(taskIdsInWeek).filter((id) => !tasks.some((t) => t.taskId === id)).map((id) => ({ taskId: id, title: id, clientId: null as string | null })),
+        ]
+            .filter((t) => !q || t.title.toLowerCase().includes(q))
+            .map((t): GridRow => {
+                const list = visible.filter((s) => s.taskId === t.taskId);
+                const owner = t.clientId ? ` · ${clientName.get(t.clientId) || t.clientId}` : "";
+                const idle = list.filter((s) => s.status !== "cancelled").length === 0;
+                return {
+                    key: t.taskId, name: t.title, idle, sub: idle ? `No shifts this week${owner}` : `${countLine(list)}${owner}`, shifts: list,
+                    avatar: <span aria-hidden="true" className={cn(circle, idle ? "bg-[var(--crm-amber-soft)] text-[var(--crm-amber)]" : "bg-[var(--crm-primary-soft)] text-[var(--crm-accent-text)]")}><ListChecks className="h-[18px] w-[18px]" /></span>,
+                    add: (d) => openNew(d, undefined, t.taskId),
+                };
+            })
+            // Tasks nobody is scheduled on come first, so they cannot be missed.
+            .sort((x, y) => Number(!!y.idle) - Number(!!x.idle) || x.name.localeCompare(y.name)),
+        (() => {
+            const list = visible.filter((s) => !s.taskId);
+            return {
+                key: "standalone", name: "Standalone shifts", sub: `Not attached to a task · ${countLine(list)}`, subtle: true, shifts: list,
+                avatar: <span aria-hidden="true" className={cn(circle, "bg-[var(--crm-gray-soft)] text-text-secondary")}><CalendarDays className="h-[18px] w-[18px]" /></span>,
+                add: (d: string) => openNew(d),
+            };
+        })(),
+    ];
+    const idleTasks = taskRows.filter((r) => r.idle).length;
+    const byTask = view === "tasks";
+    const gridRows = byTask ? taskRows : caregiverRows;
+
     return (
         <div className="space-y-6">
             {/* Week at a glance */}
@@ -320,7 +382,7 @@ export function ScheduleTab() {
                     <div className="flex flex-wrap items-center gap-2">
                         <div className="relative w-full sm:w-52">
                             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden="true" />
-                            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search staff" aria-label="Search staff" className="crm-input min-h-10 py-1.5 pl-9" />
+                            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={byTask ? "Search tasks" : "Search staff"} aria-label={byTask ? "Search tasks" : "Search staff"} className="crm-input min-h-10 py-1.5 pl-9" />
                         </div>
                         <Select
                             ariaLabel="Filter by client"
@@ -330,10 +392,11 @@ export function ScheduleTab() {
                             options={[{ value: "", label: "All clients" }, ...clientOptions]}
                         />
                         <div role="group" aria-label="View" className="hidden overflow-hidden rounded-xl border border-[var(--crm-border-strong)] md:inline-flex">
-                            {([["grid", LayoutGrid, "Week grid"], ["list", List, "List by day"]] as const).map(([v, Icon, label]) => (
-                                <button key={v} type="button" aria-label={label} title={label} aria-pressed={view === v} onClick={() => setView(v)}
-                                    className={cn("crm-focus flex h-10 w-11 items-center justify-center", view === v ? "bg-[var(--crm-primary-soft)] text-[var(--crm-accent-text)]" : "bg-surface-card text-text-secondary hover:bg-[var(--crm-hover)]")}>
+                            {([["grid", LayoutGrid, "Week by caregiver"], ["tasks", ListChecks, "Week by task"], ["list", List, "List by day"]] as const).map(([v, Icon, label]) => (
+                                <button key={v} type="button" aria-label={v === "tasks" && idleTasks > 0 ? `${label} (${idleTasks} with no shift this week)` : label} title={label} aria-pressed={view === v} onClick={() => setView(v)}
+                                    className={cn("crm-focus relative flex h-10 w-11 items-center justify-center", view === v ? "bg-[var(--crm-primary-soft)] text-[var(--crm-accent-text)]" : "bg-surface-card text-text-secondary hover:bg-[var(--crm-hover)]")}>
                                     <Icon className="h-4 w-4" />
+                                    {v === "tasks" && idleTasks > 0 && <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--crm-amber)]" />}
                                 </button>
                             ))}
                         </div>
@@ -352,13 +415,20 @@ export function ScheduleTab() {
                 {error && <p role="alert" className="border-t border-[var(--crm-border)] p-5 text-sm text-[var(--crm-red)]">{error}</p>}
                 {loading && <div className="flex justify-center border-t border-[var(--crm-border)] py-20"><Loader2 className="h-7 w-7 animate-spin text-[var(--crm-accent-text)]" /></div>}
 
-                {/* Week grid: caregivers down, days across. Wide screens only; phones get the list. */}
+                {!loading && byTask && idleTasks > 0 && (
+                    <p role="status" className="hidden items-center gap-2 border-t border-[var(--crm-border)] bg-[var(--crm-amber-soft)] px-5 py-2.5 text-sm font-medium text-[var(--crm-amber)] md:flex">
+                        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        {idleTasks === 1 ? "1 active task has" : `${idleTasks} active tasks have`} no shift this week{clientFilter ? " for this client" : ""}. {idleTasks === 1 ? "It is" : "They are"} listed first.
+                    </p>
+                )}
+
+                {/* Week grid: caregivers (or tasks) down, days across. Wide screens only; phones get the list. */}
                 {!loading && (
-                    <div className={cn("overflow-x-auto border-t border-[var(--crm-border)]", view === "grid" ? "hidden md:block" : "hidden")}>
+                    <div className={cn("overflow-x-auto border-t border-[var(--crm-border)]", view !== "list" ? "hidden md:block" : "hidden")}>
                         <table className="w-full min-w-[1020px] table-fixed border-collapse">
                             <thead>
                                 <tr>
-                                    <th scope="col" className="w-56 px-5 py-3 text-left !text-sm !font-semibold !normal-case !tracking-normal !text-text-primary">Team member</th>
+                                    <th scope="col" className={cn("px-5 py-3 text-left !text-sm !font-semibold !normal-case !tracking-normal !text-text-primary", byTask ? "w-72" : "w-56")}>{byTask ? "Task" : "Team member"}</th>
                                     {days.map((d, i) => (
                                         <th key={d} scope="col" className={cn("border-l border-[var(--crm-border)] px-2 py-2.5 text-center !normal-case !tracking-normal", d === today && "bg-[var(--crm-primary-soft)]")}>
                                             <span className="block text-sm font-medium text-text-muted">{DAY_NAMES[i]}</span>
@@ -370,31 +440,29 @@ export function ScheduleTab() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {rows.map((r) => {
-                                    const hours = stats.perCaregiver.get(r.id) || 0;
-                                    return (
-                                        <tr key={r.id} className="border-t border-[var(--crm-border)]">
-                                            <th scope="row" className="px-5 py-3 text-left align-middle !normal-case !tracking-normal">
-                                                <span className="flex items-center gap-3">
-                                                    <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--crm-gray-soft)] text-sm font-bold text-text-secondary">{initialsOf(r.name)}</span>
-                                                    <span className="min-w-0">
-                                                        <span className="block truncate text-[15px] font-semibold text-text-primary">{r.name}</span>
-                                                        <span className={cn("block text-sm font-normal", hours > WEEKLY_LIMIT ? "font-semibold text-[var(--crm-red)]" : "text-text-muted")}>
-                                                            {hours.toFixed(1)} h{hours > WEEKLY_LIMIT ? " · over 40" : ""}
-                                                        </span>
-                                                    </span>
+                                {gridRows.map((r) => (
+                                    <tr key={r.key} className={cn("border-t border-[var(--crm-border)]", r.subtle && "bg-[var(--crm-subtle)]", r.idle && "bg-[color-mix(in_oklab,var(--crm-amber-soft)_55%,transparent)]")}>
+                                        <th scope="row" className="px-5 py-3 text-left align-middle !normal-case !tracking-normal">
+                                            <span className="flex items-center gap-3">
+                                                {r.avatar}
+                                                <span className="min-w-0">
+                                                    <span className={cn("block text-[15px] font-semibold text-text-primary", byTask ? "line-clamp-2" : "truncate")} title={r.name}>{r.name}</span>
+                                                    <span className={cn("block truncate text-sm font-normal", r.alert ? "font-semibold text-[var(--crm-red)]" : r.idle ? "font-semibold text-[var(--crm-amber)]" : "text-text-muted")} title={r.sub}>{r.sub}</span>
                                                 </span>
-                                            </th>
-                                            {days.map((d, i) => {
-                                                const cell = visible.filter((s) => s.date === d && s.caregiverIds.includes(r.id)).sort((x, y) => x.shiftStart.localeCompare(y.shiftStart));
-                                                return (
-                                                    <td key={d} className={cn("group border-l border-[var(--crm-border)] p-1.5 align-top", d === today && "bg-[color-mix(in_oklab,var(--crm-primary-soft)_45%,transparent)]")}>
-                                                        <div className="flex h-full min-h-[3.75rem] flex-col gap-1.5">
-                                                            {cell.map((s) => chip(s))}
+                                            </span>
+                                        </th>
+                                        {days.map((d, i) => {
+                                            const cell = r.shifts.filter((s) => s.date === d).sort((x, y) => x.shiftStart.localeCompare(y.shiftStart));
+                                            const add = r.add;
+                                            return (
+                                                <td key={d} className={cn("group border-l border-[var(--crm-border)] p-1.5 align-top", d === today && !r.subtle && "bg-[color-mix(in_oklab,var(--crm-primary-soft)_45%,transparent)]")}>
+                                                    <div className="flex h-full min-h-[3.75rem] flex-col gap-1.5">
+                                                        {cell.map((s) => chip(s, byTask))}
+                                                        {add && (
                                                             <button
                                                                 type="button"
                                                                 disabled={noClients}
-                                                                onClick={() => openNew(d, r.id)}
+                                                                onClick={() => add(d)}
                                                                 aria-label={`Add shift for ${r.name} on ${DAY_LONG[i]} ${dayLabel(d)}`}
                                                                 className={cn(
                                                                     "crm-focus flex flex-1 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-[var(--crm-hover)] hover:text-text-primary focus-visible:bg-[var(--crm-hover)]",
@@ -404,32 +472,16 @@ export function ScheduleTab() {
                                                                 <span aria-hidden="true" className={cn(cell.length === 0 && "group-hover:hidden")}>{cell.length ? "" : "–"}</span>
                                                                 <Plus className={cn("h-4 w-4", cell.length === 0 && "hidden group-hover:block")} aria-hidden="true" />
                                                             </button>
-                                                        </div>
-                                                    </td>
-                                                );
-                                            })}
-                                        </tr>
-                                    );
-                                })}
-                                {rows.length === 0 && (
-                                    <tr className="border-t border-[var(--crm-border)]"><td colSpan={8} className="px-5 py-8 text-center text-sm text-text-muted">No staff match “{search}”.</td></tr>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                ))}
+                                {gridRows.length === 1 && q && (
+                                    <tr className="border-t border-[var(--crm-border)]"><td colSpan={8} className="px-5 py-8 text-center text-sm text-text-muted">No {byTask ? "tasks" : "staff"} match “{search}”.</td></tr>
                                 )}
-                                <tr className="border-t border-[var(--crm-border)] bg-[var(--crm-subtle)]">
-                                    <th scope="row" className="px-5 py-3 text-left align-middle !normal-case !tracking-normal">
-                                        <span className="flex items-center gap-3">
-                                            <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--crm-amber-soft)] text-[var(--crm-amber)]"><Inbox className="h-[18px] w-[18px]" /></span>
-                                            <span>
-                                                <span className="block text-[15px] font-semibold text-text-primary">Open shifts</span>
-                                                <span className="block text-sm font-normal text-text-muted">Unassigned</span>
-                                            </span>
-                                        </span>
-                                    </th>
-                                    {days.map((d) => (
-                                        <td key={d} className="border-l border-[var(--crm-border)] p-1.5 align-top">
-                                            <div className="flex min-h-[3.75rem] flex-col gap-1.5">{openShifts.filter((s) => s.date === d).map((s) => chip(s))}</div>
-                                        </td>
-                                    ))}
-                                </tr>
                             </tbody>
                         </table>
                     </div>
@@ -437,7 +489,7 @@ export function ScheduleTab() {
 
                 {/* List by day */}
                 {!loading && (
-                    <div className={cn("border-t border-[var(--crm-border)]", view === "grid" && "md:hidden")}>
+                    <div className={cn("border-t border-[var(--crm-border)]", view !== "list" && "md:hidden")}>
                         {days.map((d, i) => {
                             const q = search.trim().toLowerCase();
                             const list = visible

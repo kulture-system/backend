@@ -189,7 +189,9 @@ export function CareTasksTab() {
                                     </td>
                                     <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">{rate(t.billRateCents, "Client's rate")}</td>
                                     <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">{rate(t.payRateCents, "Caregiver's rate")}</td>
-                                    <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">{t.shiftCount}</td>
+                                    <td className="whitespace-nowrap px-5 py-3.5 tabular-nums text-text-secondary">
+                                        {t.shiftCount === 0 && t.active ? <span className="crm-pill crm-pill--amber" title="This task is open but no shift uses it yet">No shifts</span> : t.shiftCount}
+                                    </td>
                                     <td className="px-5 py-3.5"><span className={cn("crm-pill", STATUS_TONE[t.status])}>{TASK_STATUS_LABEL[t.status] ?? t.status}</span></td>
                                     <td className="whitespace-nowrap px-5 py-3.5 text-right">
                                         <button type="button" className="crm-btn crm-btn-ghost" onClick={() => open(t)} aria-label={`Edit ${t.title}`}>
