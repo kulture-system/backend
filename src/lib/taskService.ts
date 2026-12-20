@@ -1,6 +1,7 @@
 /**
- * Tasks (CareTask): reusable daily goals, notes and rates that shifts attach
- * to. Read, create and edit — never delete; make a task inactive instead.
+ * Tasks (CareTask): a description, instructions, daily goals (checklist),
+ * rates and a status, reused by the shifts attached to it. Read, create and
+ * edit — never delete; mark a task complete instead.
  *
  * Attached shifts carry a copy of the task's values, so a shift that has
  * started or been invoiced keeps what it was worked and billed under. Editing
@@ -14,6 +15,7 @@ import Shift from '@/models/Shift';
 import ShiftSeries from '@/models/ShiftSeries';
 import { nextEntityId } from '@/lib/entityIds';
 import { RecordError } from '@/lib/clientService';
+import { TASK_STATUSES, isTaskOpen, readTask, type TaskStatus } from '@/lib/scheduling/taskRules';
 
 type Obj = Record<string, unknown>;
 
@@ -49,11 +51,15 @@ async function taskFields(input: Obj, creating: boolean): Promise<Obj> {
         if (!Array.isArray(input.checklist)) throw bad('checklist must be a list of goals.');
         out.checklist = input.checklist.map((c) => String(c).trim()).filter(Boolean);
     }
-    if (input.notes !== undefined) out.notes = String(input.notes ?? '').trim();
+    if (input.description !== undefined) out.description = String(input.description ?? '').trim();
+    if (input.instructions !== undefined) out.instructions = String(input.instructions ?? '').trim();
+    if (input.status !== undefined) {
+        if (!TASK_STATUSES.includes(input.status as TaskStatus)) throw bad(`status must be one of: ${TASK_STATUSES.join(', ')}.`);
+        out.status = input.status;
+    }
     if (input.billRateCents !== undefined) out.billRateCents = cents(input.billRateCents, 'billRateCents');
     if (input.payRateCents !== undefined) out.payRateCents = cents(input.payRateCents, 'payRateCents');
     if (input.billable !== undefined) out.billable = input.billable !== false;
-    if (input.active !== undefined) out.active = input.active !== false;
     return out;
 }
 
@@ -68,14 +74,18 @@ export async function listTasks(filter: { clientId?: string; active?: boolean } 
             ...(client?.contractId ? [{ clientId: null, contractId: client.contractId }] : []),
         ];
     }
-    if (filter.active !== undefined) query.active = filter.active;
-    const tasks = (await CareTask.find(query).sort({ active: -1, title: 1 }).lean()) as unknown as Obj[];
+    const tasks = (await CareTask.find(query).sort({ title: 1 }).lean()) as unknown as Obj[];
     const counts = (await Shift.aggregate([
         { $match: { taskId: { $in: tasks.map((t) => t.taskId) }, cancelledAt: null } },
         { $group: { _id: '$taskId', n: { $sum: 1 } } },
     ])) as Array<{ _id: string; n: number }>;
     const byTask = new Map(counts.map((c) => [c._id, c.n]));
-    return tasks.map((t) => ({ ...t, shiftCount: byTask.get(String(t.taskId)) ?? 0 }));
+    // `active`: can it be picked for new shifts (everything but complete).
+    return tasks
+        .map(readTask)
+        .map((t) => ({ ...t, active: isTaskOpen(t.status), shiftCount: byTask.get(String(t.taskId)) ?? 0 }))
+        .filter((t) => filter.active === undefined || t.active === filter.active)
+        .sort((a, b) => Number(b.active) - Number(a.active));
 }
 
 export async function createTask(input: Obj, by: string) {
@@ -110,23 +120,25 @@ export async function updateTask(taskId: string, input: Obj, by: string) {
 }
 
 /**
- * Copy a task's current goals, notes and rates onto the shifts attached to it
+ * Copy a task's current goals, instructions and rates onto the shifts attached to it
  * that have not started, and onto recurring patterns. Returns how many shifts
  * changed. Started, invoiced and cancelled shifts keep what they had.
  */
 export async function propagateTask(taskId: string, by: string): Promise<number> {
-    const task = await CareTask.findOne({ taskId });
-    if (!task) return 0;
+    const stored = (await CareTask.findOne({ taskId }).lean()) as unknown as Obj | null;
+    if (!stored) return 0;
+    const task = readTask(stored) as Obj & { instructions: string; checklist?: string[]; billRateCents?: number | null; payRateCents?: number | null; billable?: boolean };
+    const checklist = task.checklist ?? [];
     const shared = {
-        notes: task.notes ?? '',
+        notes: task.instructions,
         billRateCents: task.billRateCents ?? null,
         payRateCents: task.payRateCents ?? null,
-        billable: task.billable,
+        billable: task.billable !== false,
     };
     const pending = { taskId, clockedInAt: null, invoiceId: null, cancelledAt: null, shiftStart: { $gte: new Date() } };
     const updated = await Shift.updateMany(pending, {
-        $set: { ...shared, checklist: task.checklist.map((description, i) => ({ id: `c${i + 1}`, description, done: false })), updatedBy: by },
+        $set: { ...shared, checklist: checklist.map((description, i) => ({ id: `c${i + 1}`, description, done: false })), updatedBy: by },
     });
-    await ShiftSeries.updateMany({ taskId }, { $set: { ...shared, checklist: task.checklist, updatedBy: by } });
+    await ShiftSeries.updateMany({ taskId }, { $set: { ...shared, checklist, updatedBy: by } });
     return updated.modifiedCount;
 }

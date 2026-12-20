@@ -18,6 +18,7 @@ import Contract from '@/models/Contract';
 import Client from '@/models/Client';
 import CareTask from '@/models/CareTask';
 import { propagateTask } from '@/lib/taskService';
+import { taskStatusFromPerfex } from '@/lib/scheduling/taskRules';
 import { nextEntityId, type EntityKind } from '@/lib/entityIds';
 import { collectAllPages, rowsFromBody, PERFEX_PAGE_SIZE } from '@/lib/perfexPaging';
 import { getPerfexCredentials } from '@/lib/perfexSync';
@@ -30,7 +31,7 @@ import {
  * What can be imported, named by the Perfex list it comes from:
  *   customers → the app's Contract
  *   projects  → the app's Client
- *   tasks     → the app's Task (CareTask): the reusable goals, notes and rate.
+ *   tasks     → the app's Task (CareTask): instructions, checklist, status and rate.
  *               Who works it and when is a Shift, scheduled in the app.
  *   staffs    → the app's Staff (the one record both systems already share)
  * The relationships carry over: a project's customer becomes the Client's
@@ -98,6 +99,16 @@ function plainText(v: unknown): string | undefined {
         .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
         .split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
     return t === '' ? undefined : t;
+}
+
+/**
+ * A Perfex task's description as the app task's instructions. The mobile app
+ * appends each visit's "--- Shift Log (date) ---" to that field in Perfex;
+ * those are visit records, not instructions, so everything from the first
+ * one on is left out.
+ */
+function instructionsOf(v: unknown): string | undefined {
+    return plainText(str(v).split(/-{2,}\s*Shift Log\b/i)[0]);
 }
 
 /** A Perfex task's checklist as the app's list of daily goals, in Perfex order. */
@@ -199,13 +210,15 @@ const TYPES: Record<ImportType, TypeConfig> = {
         kind: 'careTask',
         // `clientId` / `contractId` are filled in separately from the task's
         // Perfex project / customer (see attachTaskParent). Dates, assignees,
-        // followers, status, recurrence and timesheets are not taken: in the
-        // app those belong to shifts.
+        // followers, recurrence and timesheets are not taken: in the app those
+        // belong to shifts. Perfex has one text field (description), which
+        // the team uses for instructions; the app's own `description` starts empty.
         toApp: (r) => {
             const rate = num(r.hourly_rate);
             return compact({
                 title: text(r.name) ?? `Task ${str(r.id)}`,
-                notes: plainText(r.description),
+                instructions: instructionsOf(r.description),
+                status: taskStatusFromPerfex(r.status),
                 checklist: checklistOf(r),
                 billRateCents: rate && rate > 0 ? Math.round(rate * 100) : undefined,
                 billable: str(r.billable) !== '0',
@@ -694,7 +707,7 @@ async function applyOne(item: ImportRequestItem, by: string): Promise<ImportResu
         await cfg.model.updateOne({ _id: p.local._id }, { $set }, { strict: false });
 
         const fieldsUpdated = Object.keys(resolution.set);
-        // A task's goals, notes and rates are copied onto its shifts; carry the
+        // A task's goals, instructions and rates are copied onto its shifts; carry the
         // change to the ones that have not started.
         if (item.type === 'tasks' && fieldsUpdated.length > 0) await propagateTask(localId, by);
         const fieldsKept = Object.keys(resolution.decisions).filter((f) => resolution.decisions[f] === 'local');

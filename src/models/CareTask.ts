@@ -1,9 +1,10 @@
 import mongoose from 'mongoose';
 import { PerfexRefSchema, type PerfexRef } from '@/models/Contract';
+import { TASK_STATUSES, type TaskStatus } from '@/lib/scheduling/taskRules';
 
 /**
  * CareTask — a reusable piece of work that shifts can be attached to: its
- * daily goals, notes and hourly rates are defined once here and shared by
+ * daily goals (checklist), instructions and hourly rates are defined once here and shared by
  * every shift that uses it, whoever works it. A shift with no task is
  * "standalone" and carries its own goals, notes and rates instead.
  *
@@ -13,6 +14,12 @@ import { PerfexRefSchema, type PerfexRef } from '@/models/Contract';
 export interface CareTaskDocument extends mongoose.Document {
     taskId: string; // TK-000012
     title: string;
+    /** What the task is, in a sentence or two — for the office. */
+    description?: string;
+    /** How to do the work — for the caregiver. Copied onto each attached shift as its notes. */
+    instructions?: string;
+    /** Where the task stands. A complete task stays on its shifts but cannot be picked for new ones. */
+    status: TaskStatus;
     /**
      * What the task belongs to, narrowest first: one client (`clientId`), every
      * client of one contract (`contractId`), or neither = usable for any client.
@@ -24,13 +31,10 @@ export interface CareTaskDocument extends mongoose.Document {
     perfexRef?: PerfexRef;
     /** Daily goals / ADLs, copied onto each attached shift to be ticked off. */
     checklist: string[];
-    notes?: string;
     /** Hourly rates in cents; null = use the client / caregiver default. */
     billRateCents?: number | null;
     payRateCents?: number | null;
     billable: boolean;
-    /** Inactive tasks stay on their existing shifts but cannot be picked for new ones. */
-    active: boolean;
     createdBy?: string;
     updatedBy?: string;
 }
@@ -44,11 +48,12 @@ const CareTaskSchema = new mongoose.Schema<CareTaskDocument>(
         // Set when the task was imported from a Perfex task (see perfexImport).
         perfexRef: { type: PerfexRefSchema, default: undefined },
         checklist: { type: [String], default: [] },
-        notes: { type: String },
+        description: { type: String, trim: true },
+        instructions: { type: String },
+        status: { type: String, enum: TASK_STATUSES, default: 'not_started' },
         billRateCents: { type: Number, default: null },
         payRateCents: { type: Number, default: null },
         billable: { type: Boolean, default: true },
-        active: { type: Boolean, default: true },
         createdBy: { type: String },
         updatedBy: { type: String },
     },

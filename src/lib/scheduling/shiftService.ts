@@ -11,7 +11,7 @@ import Staff from '@/models/Staff';
 import Settings from '@/models/Settings';
 import { nextEntityId, nextEntityIds } from '@/lib/entityIds';
 import CareTask from '@/models/CareTask';
-import { applyTaskToInput, taskProblem, type TaskValues } from './taskRules';
+import { applyTaskToInput, taskProblem, type TaskValues, readTask } from './taskRules';
 import { DEFAULT_TIMEZONE, addDays, atLocalTime, isDateKey, parseClock, zonedDateKey } from '@/lib/scheduling/time';
 import { expandSeries, validatePattern, type SeriesPattern } from '@/lib/scheduling/recurrence';
 import { getOvertimePolicy } from '@/lib/overtimePolicy';
@@ -256,7 +256,8 @@ function checklistFrom(v: unknown, existing: ShiftDocument['checklist'] = []) {
 async function withTask(input: Obj, clientId: string, currentTaskId: string | null, currentTitle = ''): Promise<{ input: Obj; taskId: string | null }> {
     const taskId = input.taskId === undefined ? currentTaskId : (input.taskId ? String(input.taskId) : null);
     if (!taskId) return { input, taskId: null };
-    const task = (await CareTask.findOne({ taskId }).lean()) as unknown as TaskValues | null;
+    const stored = (await CareTask.findOne({ taskId }).lean()) as unknown as Obj | null;
+    const task = stored ? (readTask(stored) as unknown as TaskValues) : null;
     if (!task) throw new ShiftError(404, 'task_not_found', `No task with ID ${taskId}.`);
     const attaching = taskId !== currentTaskId;
     const contractId = task.contractId && !task.clientId

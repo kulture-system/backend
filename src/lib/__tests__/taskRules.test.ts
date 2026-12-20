@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyTaskToInput, taskProblem, type TaskValues } from '../scheduling/taskRules.ts';
+import { applyTaskToInput, isTaskOpen, readTask, taskProblem, taskStatusFromPerfex, type TaskValues } from '../scheduling/taskRules.ts';
 
 const task: TaskValues = {
     taskId: 'TK-000001', title: 'Morning care', clientId: 'CL-000001',
-    checklist: ['Meds', 'Breakfast'], notes: 'Use the side door', billRateCents: 4300, payRateCents: 2200, billable: true, active: true,
+    checklist: ['Meds', 'Breakfast'], instructions: 'Use the side door', billRateCents: 4300, payRateCents: 2200, billable: true, status: 'in_progress',
 };
 
 test('attaching writes the task goals, notes and rates over the request', () => {
@@ -47,7 +47,17 @@ test('a task for one client cannot be used for another; a general task can', () 
     assert.match(taskProblem(forContract, 'CL-000009', true, 'CN-000002') ?? '', /different contract/);
 });
 
-test('an inactive task cannot be attached, but stays valid on shifts that already use it', () => {
-    assert.match(taskProblem({ ...task, active: false }, 'CL-000001', true) ?? '', /inactive/);
-    assert.equal(taskProblem({ ...task, active: false }, 'CL-000001', false), null);
+test('a complete task cannot be attached, but stays valid on shifts that already use it', () => {
+    assert.match(taskProblem({ ...task, status: 'complete' }, 'CL-000001', true) ?? '', /complete/);
+    assert.equal(taskProblem({ ...task, status: 'complete' }, 'CL-000001', false), null);
+    for (const status of ['not_started', 'in_progress', 'on_hold']) assert.equal(taskProblem({ ...task, status }, 'CL-000001', true), null);
+    assert.equal(isTaskOpen(undefined), true);
+    assert.deepEqual(['1', '2', '3', '4', '5', ''].map(taskStatusFromPerfex), ['not_started', 'on_hold', 'on_hold', 'in_progress', 'complete', 'not_started']);
+});
+
+test('a task saved before instructions and status existed is read from notes and active', () => {
+    assert.deepEqual(readTask({ taskId: 'TK-1', notes: 'Side door', active: false }), { taskId: 'TK-1', notes: 'Side door', active: false, instructions: 'Side door', status: 'complete' });
+    assert.equal(readTask({ notes: 'old', instructions: 'new', active: true }).instructions, 'new');
+    assert.equal(readTask({}).status, 'not_started');
+    assert.equal(readTask({ status: 'on_hold', active: false }).status, 'on_hold');
 });

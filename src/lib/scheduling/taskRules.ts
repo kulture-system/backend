@@ -2,9 +2,42 @@
  * How a task shapes the shifts attached to it. Pure rules, no database.
  *
  * A shift (or recurring series) attached to a task takes its daily goals,
- * notes and rates from the task; the request cannot set them separately.
+ * instructions (as the shift's notes) and rates from the task; the request cannot set them separately.
  * A standalone shift keeps whatever the request says.
  */
+
+/** Where a task stands. Only `complete` changes behaviour: it cannot be attached to new shifts. */
+export const TASK_STATUSES = ['not_started', 'in_progress', 'on_hold', 'complete'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
+    not_started: 'Not started',
+    in_progress: 'In progress',
+    on_hold: 'On hold',
+    complete: 'Complete',
+};
+
+/** Can the task still be picked for new shifts? */
+export const isTaskOpen = (status: unknown): boolean => status !== 'complete';
+
+/** Perfex task status (1–5) as the app's. Perfex's "Testing" and "Awaiting feedback" have no use here: on hold. */
+export function taskStatusFromPerfex(v: unknown): TaskStatus {
+    switch (String(v ?? '').trim()) {
+        case '5': return 'complete';
+        case '4': return 'in_progress';
+        case '2': case '3': return 'on_hold';
+        default: return 'not_started';
+    }
+}
+
+/**
+ * A stored task as the rules read it. Tasks saved before description,
+ * instructions and status existed hold `notes` and `active` instead
+ * (migration 015 renames them); until that has run they are read as such.
+ */
+export function readTask<T extends Record<string, unknown>>(doc: T): T & { instructions: string; status: TaskStatus } {
+    const status = TASK_STATUSES.includes(doc.status as TaskStatus) ? (doc.status as TaskStatus) : doc.active === false ? 'complete' : 'not_started';
+    return { ...doc, instructions: String(doc.instructions ?? doc.notes ?? ''), status };
+}
 
 export interface TaskValues {
     taskId: string;
@@ -12,11 +45,11 @@ export interface TaskValues {
     clientId?: string | null;
     contractId?: string | null;
     checklist: string[];
-    notes?: string | null;
+    instructions?: string | null;
     billRateCents?: number | null;
     payRateCents?: number | null;
     billable: boolean;
-    active: boolean;
+    status?: TaskStatus | string | null;
 }
 
 /** The request keys a task owns once a shift is attached to it. */
@@ -26,7 +59,7 @@ type Obj = Record<string, unknown>;
 
 /** Why this task cannot be used for a shift of `clientId`, or null if it can. */
 export function taskProblem(task: TaskValues, clientId: string, attaching: boolean, contractId?: string | null): string | null {
-    if (attaching && !task.active) return `Task ${task.taskId} is inactive and cannot be used for new shifts.`;
+    if (attaching && !isTaskOpen(task.status)) return `Task ${task.taskId} is complete and cannot be used for new shifts.`;
     if (task.clientId && task.clientId !== clientId) return `Task ${task.taskId} belongs to a different client.`;
     if (!task.clientId && task.contractId && task.contractId !== contractId) return `Task ${task.taskId} belongs to a different contract.`;
     return null;
@@ -43,7 +76,7 @@ export function applyTaskToInput(input: Obj, task: TaskValues, attaching: boolea
     for (const k of TASK_OWNED_KEYS) delete out[k];
     if (!attaching) return out;
     out.checklist = [...task.checklist];
-    out.notes = task.notes ?? '';
+    out.notes = task.instructions ?? '';
     out.billRateCents = task.billRateCents ?? null;
     out.payRateCents = task.payRateCents ?? null;
     out.billable = task.billable;

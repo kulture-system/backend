@@ -55,7 +55,7 @@ interface ResultItem {
 const NOUN: Record<PerfexImportType, { one: string; many: string; perfex: string; lands: string }> = {
     customers: { one: "contract", many: "contracts", perfex: "customers", lands: "Each one you import becomes a Contract in this app; the Perfex customer is left as it is." },
     projects: { one: "client", many: "clients", perfex: "projects", lands: "Each one you import becomes a Client in this app; the Perfex project is left as it is." },
-    tasks: { one: "task", many: "tasks", perfex: "tasks", lands: "Each one you import becomes a Task in this app with its name, notes, checklist and rate; who works it and when is set on shifts. The Perfex task is left as it is." },
+    tasks: { one: "task", many: "tasks", perfex: "tasks", lands: "Each one you import becomes a Task in this app with its name, instructions, checklist, status and rate; who works it and when is set on shifts. The Perfex task is left as it is." },
     staffs: { one: "staff member", many: "staff", perfex: "staff", lands: "Nothing changes in the app until you choose it." },
 };
 

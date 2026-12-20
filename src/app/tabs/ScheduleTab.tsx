@@ -32,7 +32,7 @@ interface Shift {
 }
 interface ClientRow { clientId: string; name: string; status: string; contractId?: string }
 interface TaskRow {
-    taskId: string; title: string; clientId: string | null; contractId?: string | null; checklist: string[]; notes?: string;
+    taskId: string; title: string; clientId: string | null; contractId?: string | null; checklist: string[]; description?: string; instructions?: string;
     billRateCents: number | null; payRateCents: number | null; active: boolean;
 }
 interface StaffRow { staffid: string; firstname?: string; lastname?: string; active?: string | number | boolean }
@@ -612,9 +612,10 @@ export function ScheduleTab() {
                         {task ? (
                             <div className="rounded-xl border border-[var(--crm-border)] bg-[var(--crm-subtle)] p-4 text-sm sm:col-span-2">
                                 <p className="font-semibold text-text-primary">From the task “{task.title}”</p>
+                                {task.description && <p className="mt-1 text-text-secondary">{task.description}</p>}
                                 <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                                     <div>
-                                        <dt className="text-text-muted">Daily goals</dt>
+                                        <dt className="text-text-muted">Checklist</dt>
                                         <dd className="mt-1 text-text-primary">
                                             {task.checklist.length
                                                 ? <ul className="list-disc space-y-0.5 pl-5">{task.checklist.map((g) => <li key={g}>{g}</li>)}</ul>
@@ -625,7 +626,7 @@ export function ScheduleTab() {
                                         <div><dt className="text-text-muted">Bill rate</dt><dd className="mt-1 text-text-primary">{rate(task.billRateCents) ?? "Client's rate"}</dd></div>
                                         <div><dt className="text-text-muted">Pay rate</dt><dd className="mt-1 text-text-primary">{rate(task.payRateCents) ?? "Caregiver's rate"}</dd></div>
                                     </div>
-                                    {task.notes && <div className="sm:col-span-2"><dt className="text-text-muted">Notes</dt><dd className="mt-1 whitespace-pre-wrap text-text-primary">{task.notes}</dd></div>}
+                                    {task.instructions && <div className="sm:col-span-2"><dt className="text-text-muted">Instructions</dt><dd className="mt-1 whitespace-pre-wrap text-text-primary">{task.instructions}</dd></div>}
                                 </dl>
                                 <p className="mt-3 text-text-muted">Edit these on the Tasks screen; every shift that has not started picks up the change.</p>
                             </div>
