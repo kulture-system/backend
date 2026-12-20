@@ -102,6 +102,8 @@ export function ScheduleTab() {
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState<string | null>(null);
     const [issues, setIssues] = useState<Issues | null>(null);
+    /** The business does not allow overtime: the conflict cannot be overridden. */
+    const [overtimeOff, setOvertimeOff] = useState(false);
 
     const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
     const today = zonedDateKey(new Date(), tz);
@@ -193,7 +195,8 @@ export function ScheduleTab() {
         try {
             const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
             const data = await res.json().catch(() => ({}));
-            if (res.status === 409 && (data.code === "overtime" || data.code === "double_booked") && data.details) {
+            if (res.status === 409 && (data.code === "overtime" || data.code === "overtime_not_allowed" || data.code === "double_booked") && data.details) {
+                setOvertimeOff(data.code === "overtime_not_allowed");
                 setIssues(data.details as Issues);
                 return;
             }
@@ -492,12 +495,12 @@ export function ScheduleTab() {
                                 </div>
                             )}
                             <button type="button" className="crm-btn crm-btn-secondary" onClick={close} disabled={saving}>Close</button>
-                            {!readOnly && (issues ? (
+                            {!readOnly && (issues && !overtimeOff ? (
                                 <button type="button" className="crm-btn crm-btn-primary" disabled={saving} onClick={() => save(true)}>
                                     {saving && <Loader2 className="h-4 w-4 animate-spin" />} Schedule anyway
                                 </button>
                             ) : (
-                                <button type="button" className="crm-btn crm-btn-primary" disabled={saving || !canSave} onClick={() => save()}>
+                                <button type="button" className="crm-btn crm-btn-primary" disabled={saving || !canSave || !!issues} onClick={() => save()}>
                                     {saving && <Loader2 className="h-4 w-4 animate-spin" />} {current ? "Save shift" : form.repeat ? "Create recurring shift" : "Create shift"}
                                 </button>
                             ))}
@@ -650,7 +653,7 @@ export function ScheduleTab() {
 
                     {issues && (
                         <div role="alert" className="mt-5 rounded-xl border border-[color-mix(in_oklab,var(--crm-amber)_35%,transparent)] bg-[var(--crm-amber-soft)] p-4 text-sm">
-                            <p className="flex items-center gap-2 font-semibold text-[var(--crm-amber)]"><AlertTriangle className="h-4 w-4" /> Check before scheduling</p>
+                            <p className="flex items-center gap-2 font-semibold text-[var(--crm-amber)]"><AlertTriangle className="h-4 w-4" /> {overtimeOff ? "Overtime is not allowed" : "Check before scheduling"}</p>
                             <ul className="mt-2 list-disc space-y-1 pl-5 text-text-secondary">
                                 {issues.overtime.map((o) => (
                                     <li key={`o${o.caregiverId}${o.week}`}>
@@ -663,7 +666,7 @@ export function ScheduleTab() {
                                     </li>
                                 ))}
                             </ul>
-                            <p className="mt-2 text-text-secondary">Change the shift, or choose “Schedule anyway”.</p>
+                            <p className="mt-2 text-text-secondary">{overtimeOff ? "Shorten the shift or choose another caregiver. Overtime can be allowed in Settings." : "Change the shift, or choose “Schedule anyway”."}</p>
                         </div>
                     )}
                     {formError && <p role="alert" className="mt-5 rounded-xl bg-[var(--crm-red-soft)] px-3.5 py-2.5 text-sm text-[var(--crm-red)]">{formError}</p>}

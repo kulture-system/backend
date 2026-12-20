@@ -17,6 +17,7 @@ import { getBusinessTimezone } from '@/lib/scheduling/shiftService';
 import { addDays, atLocalTime, isDateKey, weekStartOf, zonedDateKey } from '@/lib/scheduling/time';
 import { round2, shiftHours } from '@/lib/scheduling/hours';
 import { buildPayroll, type PayEntry } from '@/lib/billing/payroll';
+import { getOvertimePolicy } from '@/lib/overtimePolicy';
 
 type Obj = Record<string, unknown>;
 const bad = (message: string) => new RecordError(400, 'bad_input', message);
@@ -40,7 +41,7 @@ function staffRateCents(staff: Obj | undefined): number | null {
 }
 
 async function loadPeriod(from: string, to: string) {
-    const tz = await getBusinessTimezone();
+    const [tz, overtime] = await Promise.all([getBusinessTimezone(), getOvertimePolicy()]);
     const start = atLocalTime(from, 0, tz);
     const end = atLocalTime(addDays(to, 1), 0, tz);
     const inPeriod = (await TimeEntry.find({ startAt: { $gte: start, $lt: end } }).sort({ startAt: 1 }).lean()) as unknown as Obj[];
@@ -80,9 +81,10 @@ async function loadPeriod(from: string, to: string) {
             rateCents: shiftRate.get(String(e.shiftId)) ?? staffRateCents(person),
         };
     });
-    const draft = buildPayroll(entries, paidBefore.map((e) => ({ staffId: String(e.staffId), week: weekOf(e), hours: hoursOf(e) })));
+    const draft = buildPayroll(entries, paidBefore.map((e) => ({ staffId: String(e.staffId), week: weekOf(e), hours: hoursOf(e) })), overtime.multiplier);
     return {
         draft,
+        overtime,
         /** Time in the period that this run leaves out, and why. */
         leftOut: {
             notApproved: inPeriod.filter((e) => e.endAt && !e.approvedAt).length,
@@ -95,8 +97,8 @@ async function loadPeriod(from: string, to: string) {
 /** What finalizing this pay period would pay, without changing anything. */
 export async function previewPayroll(input: Obj) {
     const { from, to } = readPeriod(input);
-    const { draft, leftOut } = await loadPeriod(from, to);
-    return { from, to, ...draft, leftOut };
+    const { draft, leftOut, overtime } = await loadPeriod(from, to);
+    return { from, to, ...draft, leftOut, overtime };
 }
 
 function serializeRun(run: Obj, full: boolean) {
@@ -105,6 +107,7 @@ function serializeRun(run: Obj, full: boolean) {
         from: String(run.from),
         to: String(run.to),
         totals: run.totals,
+        overtimeMultiplier: typeof run.overtimeMultiplier === 'number' ? run.overtimeMultiplier : 1.5,
         caregivers: Array.isArray(run.rows) ? run.rows.length : 0,
         createdBy: String(run.createdBy),
         createdAt: run.createdAt,
@@ -118,7 +121,7 @@ function serializeRun(run: Obj, full: boolean) {
 /** Finalize the period: snapshot the totals and lock the time entries it pays. */
 export async function createPayrollRun(input: Obj, by: string) {
     const { from, to } = readPeriod(input);
-    const { draft } = await loadPeriod(from, to);
+    const { draft, overtime } = await loadPeriod(from, to);
     const ids = draft.items.map((i) => i.timeEntryId);
     if (ids.length === 0) throw new RecordError(409, 'nothing_to_pay', 'There is no approved, unpaid time in this period.');
 
@@ -132,7 +135,7 @@ export async function createPayrollRun(input: Obj, by: string) {
         if (claimed.modifiedCount !== ids.length) {
             throw new RecordError(409, 'entries_changed', 'Some of this time changed while the run was being finalized. Review the period again.');
         }
-        const run = await PayrollRun.create({ payrollRunId, from, to, rows: draft.rows, items: draft.items, totals: draft.totals, createdBy: by });
+        const run = await PayrollRun.create({ payrollRunId, from, to, rows: draft.rows, items: draft.items, totals: draft.totals, overtimeMultiplier: overtime.multiplier, createdBy: by });
         return serializeRun(run.toObject() as unknown as Obj, true);
     } catch (err) {
         await TimeEntry.updateMany({ payrollRunId }, { $set: { payrollRunId: null } });

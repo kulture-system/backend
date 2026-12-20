@@ -14,6 +14,7 @@ import CareTask from '@/models/CareTask';
 import { applyTaskToInput, taskProblem, type TaskValues } from './taskRules';
 import { DEFAULT_TIMEZONE, addDays, atLocalTime, isDateKey, parseClock, zonedDateKey } from '@/lib/scheduling/time';
 import { expandSeries, validatePattern, type SeriesPattern } from '@/lib/scheduling/recurrence';
+import { getOvertimePolicy } from '@/lib/overtimePolicy';
 import { overlaps, overtimeWarnings, round2, shiftHours, type OvertimeWarning } from '@/lib/scheduling/hours';
 import { deriveStatus, isOverdueClockIn, lateness, SHIFT_STATUS_LABEL } from '@/lib/scheduling/status';
 
@@ -222,7 +223,11 @@ export async function scheduleIssues(proposed: Proposed[], tz: string): Promise<
     return { overtime: overtimeWarnings(withPeople, existing, undefined, tz), doubleBooked };
 }
 
-function assertAllowed(issues: ScheduleIssues, input: Obj) {
+async function assertAllowed(issues: ScheduleIssues, input: Obj) {
+    // Overtime is a business setting. Switched off, there is no "schedule anyway".
+    if (issues.overtime.length > 0 && !(await getOvertimePolicy()).allowed) {
+        throw new ShiftError(409, 'overtime_not_allowed', 'This would put a caregiver over 40 scheduled hours in a week, and overtime is turned off. Shorten the shift or choose another caregiver.', issues);
+    }
     if (issues.doubleBooked.length > 0 && input.allowDoubleBooking !== true) {
         throw new ShiftError(409, 'double_booked', 'A caregiver is already on another shift at that time. Confirm to schedule anyway.', issues);
     }
@@ -274,7 +279,7 @@ export async function createShift(rawInput: Obj, by: string) {
     await requireStaff([...caregiverIds, ...followerIds]);
 
     const issues = await scheduleIssues([{ ...times, caregiverIds }], tz);
-    assertAllowed(issues, input);
+    await assertAllowed(issues, input);
 
     const doc = await Shift.create({
         shiftId: await nextEntityId('shift'),
@@ -366,7 +371,7 @@ export async function updateShift(shiftId: string, rawInput: Obj, by: string) {
             [{ id: shift.shiftId, shiftStart: shift.shiftStart, shiftEnd: shift.shiftEnd, caregiverIds: shift.caregiverIds }],
             tz,
         );
-        assertAllowed(issues, input);
+        await assertAllowed(issues, input);
     }
 
     // A shift changed on its own no longer follows its series.
@@ -512,7 +517,7 @@ export async function createSeries(rawInput: Obj, by: string) {
     const through = horizon(tz);
     const preview = shiftsForSeries({ ...fields, seriesId: 'preview' }, String(pattern.startDate), through, tz);
     const issues = await scheduleIssues(preview, tz);
-    assertAllowed(issues, input);
+    await assertAllowed(issues, input);
 
     const series = await ShiftSeries.create({ ...fields, seriesId: await nextEntityId('shiftSeries'), active: true, createdBy: by, updatedBy: by });
     const created = await generateSeries(series.toObject() as unknown as Obj, through, tz, by);
@@ -588,7 +593,7 @@ export async function updateSeries(seriesId: string, rawInput: Obj, by: string) 
     const outgoing = ((await Shift.find(replaceable).select('shiftId').lean()) as unknown as Obj[]).map((s) => String(s.shiftId));
     // The shifts being replaced must not count against their own replacements.
     const issues = await scheduleIssuesExcluding(replacements, outgoing, tz);
-    assertAllowed(issues, input);
+    await assertAllowed(issues, input);
 
     const removed = await Shift.deleteMany(replaceable);
     Object.assign(series, next, { active: true, generatedThrough: addDays(start, -1), updatedBy: by });

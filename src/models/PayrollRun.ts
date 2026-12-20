@@ -14,6 +14,8 @@ export interface PayrollRunDocument extends mongoose.Document {
     rows: PayRow[];
     items: PayItem[];
     totals: PayrollDraft['totals'];
+    /** What overtime hours were paid at when the run was finalized. */
+    overtimeMultiplier: number;
     createdBy: string;
     voidedAt?: Date | null;
     voidedBy?: string | null;
@@ -49,6 +51,7 @@ const PayrollRunSchema = new mongoose.Schema<PayrollRunDocument>(
         rows: { type: [RowSchema], default: [] },
         items: { type: [ItemSchema], default: [] },
         totals: { type: mongoose.Schema.Types.Mixed, required: true },
+        overtimeMultiplier: { type: Number, default: 1.5 },
         createdBy: { type: String, required: true },
         voidedAt: { type: Date, default: null },
         voidedBy: { type: String, default: null },

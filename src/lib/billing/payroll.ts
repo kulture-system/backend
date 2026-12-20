@@ -10,6 +10,7 @@
  */
 
 export const WEEKLY_REGULAR_HOURS = 40;
+/** What overtime hours are paid at unless the business setting says otherwise. */
 export const OVERTIME_MULTIPLIER = 1.5;
 
 export interface PayEntry {
@@ -68,7 +69,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * weeks that an earlier run paid: they are not paid again but use up the
  * week's 40 regular hours.
  */
-export function buildPayroll(entries: PayEntry[], alreadyPaid: Array<Pick<PayEntry, 'staffId' | 'week' | 'hours'>> = []): PayrollDraft {
+export function buildPayroll(entries: PayEntry[], alreadyPaid: Array<Pick<PayEntry, 'staffId' | 'week' | 'hours'>> = [], overtimeMultiplier: number = OVERTIME_MULTIPLIER): PayrollDraft {
     const worked = new Map<string, number>(); // staff|week → hours so far
     for (const e of alreadyPaid) {
         const key = `${e.staffId}|${e.week}`;
@@ -84,7 +85,7 @@ export function buildPayroll(entries: PayEntry[], alreadyPaid: Array<Pick<PayEnt
         items.push({
             timeEntryId: e.timeEntryId, staffId: e.staffId, shiftId: e.shiftId, clientName: e.clientName, date: e.date,
             regularHours, overtimeHours, rateCents: e.rateCents,
-            grossCents: e.rateCents === null ? 0 : Math.round(regularHours * e.rateCents + overtimeHours * e.rateCents * OVERTIME_MULTIPLIER),
+            grossCents: e.rateCents === null ? 0 : Math.round(regularHours * e.rateCents + overtimeHours * e.rateCents * overtimeMultiplier),
         });
     }
 

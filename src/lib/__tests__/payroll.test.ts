@@ -30,6 +30,11 @@ test('hours past 40 in a Sunday–Saturday week are overtime at time and a half'
     assert.deepEqual([fri.regularHours, fri.overtimeHours], [4, 5]);
 });
 
+test('the overtime rate follows the setting', () => {
+    const d = buildPayroll([entry('7', '2026-12-14', 42)], [], 2);
+    assert.equal(d.rows[0].grossCents, 40 * 2000 + 2 * 4000);
+});
+
 test('overtime is per week, not per pay period', () => {
     // 30 h in each of two weeks = 60 h in the period, no overtime
     const d = buildPayroll([entry('7', '2026-12-08', 30), entry('7', '2026-12-15', 30)]);

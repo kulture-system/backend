@@ -20,6 +20,7 @@ import { OVERTIME_MULTIPLIER, WEEKLY_REGULAR_HOURS, payrollDetailCsv, payrollSum
 interface Preview extends PayrollDraft {
     from: string; to: string;
     leftOut: { notApproved: number; running: number; alreadyPaid: number };
+    overtime: { allowed: boolean; multiplier: number };
 }
 interface Run {
     payrollRunId: string; from: string; to: string; totals: PayrollDraft["totals"]; caregivers: number;
@@ -135,6 +136,7 @@ export function PayrollTab() {
     const t = preview?.totals;
     const rows = preview?.rows ?? [];
     const left = preview?.leftOut;
+    const overtimeWorkedWhileOff = !!preview && !preview.overtime.allowed && preview.totals.overtimeHours > 0;
     const th = "whitespace-nowrap px-4 py-3";
     const num = "whitespace-nowrap px-4 py-3.5 text-right tabular-nums";
 
@@ -143,7 +145,7 @@ export function PayrollTab() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <Stat icon={Banknote} tone="green" label="Gross pay" value={formatCents(t?.grossCents ?? 0)} sub="Before tax and deductions" />
                 <Stat icon={Clock} tone="amber" label="Hours to pay" value={(t?.totalHours ?? 0).toFixed(1)} sub={`${(t?.regularHours ?? 0).toFixed(1)} regular`} />
-                <Stat icon={TrendingUp} tone="red" label="Overtime hours" value={(t?.overtimeHours ?? 0).toFixed(1)} sub={`Over ${WEEKLY_REGULAR_HOURS} h in a week, paid at ${OVERTIME_MULTIPLIER}×`} />
+                <Stat icon={TrendingUp} tone="red" label="Overtime hours" value={(t?.overtimeHours ?? 0).toFixed(1)} sub={`Over ${WEEKLY_REGULAR_HOURS} h in a week, paid at ${preview?.overtime.multiplier ?? OVERTIME_MULTIPLIER}×`} />
                 <Stat icon={Users} tone="blue" label="Caregivers" value={String(rows.length)} sub="With approved, unpaid time" />
             </div>
 
@@ -182,10 +184,11 @@ export function PayrollTab() {
                 </div>
 
                 {notice && <p role="status" className="mx-4 mb-4 rounded-xl bg-[var(--crm-green-soft)] px-4 py-2.5 text-sm text-[var(--crm-green)] md:mx-5">{notice}</p>}
-                {!loading && left && (left.notApproved > 0 || left.running > 0 || (t?.unratedHours ?? 0) > 0) && (
+                {!loading && left && (left.notApproved > 0 || left.running > 0 || (t?.unratedHours ?? 0) > 0 || overtimeWorkedWhileOff) && (
                     <ul className="mx-4 mb-4 space-y-1 rounded-xl bg-[var(--crm-amber-soft)] px-4 py-2.5 text-sm text-[var(--crm-amber)] md:mx-5">
                         {left.notApproved > 0 && <li>{plural(left.notApproved, "entry in this period is", "entries in this period are")} not approved yet and not included. Approve that time in Timesheets first.</li>}
                         {left.running > 0 && <li>{plural(left.running, "caregiver is", "caregivers are")} still clocked in; that time is not included.</li>}
+                        {overtimeWorkedWhileOff && <li>Overtime is turned off in Settings, but {hrs(t!.overtimeHours)} hours past {WEEKLY_REGULAR_HOURS} in a week were worked. They are paid at {preview!.overtime.multiplier}×.</li>}
                         {(t?.unratedHours ?? 0) > 0 && <li>{hrs(t!.unratedHours)} hours have no pay rate (none on the shift, its task or the caregiver), so they add nothing to gross pay.</li>}
                     </ul>
                 )}

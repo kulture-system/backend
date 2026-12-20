@@ -4,6 +4,7 @@ import Settings from '@/models/Settings';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 import { DATA_OWNER_KEY, validateDataOwner } from '@/lib/dataOwner';
+import { OVERTIME_ALLOWED_KEY, OVERTIME_MULTIPLIER_KEY, parseMultiplier } from '@/lib/overtimePolicy';
 
 /** GET /api/settings — returns all settings as { key: value } map */
 export async function GET() {
@@ -44,6 +45,22 @@ export async function POST(req: Request) {
                 );
             }
             body[DATA_OWNER_KEY] = JSON.stringify(owner);
+        }
+
+        // Overtime policy: read by the schedule and by payroll, so only clean values are stored.
+        if (body && Object.prototype.hasOwnProperty.call(body, OVERTIME_ALLOWED_KEY)) {
+            const v = String(body[OVERTIME_ALLOWED_KEY]);
+            if (v !== 'true' && v !== 'false') {
+                return NextResponse.json({ error: 'overtime_allowed must be "true" or "false".' }, { status: 400 });
+            }
+            body[OVERTIME_ALLOWED_KEY] = v;
+        }
+        if (body && Object.prototype.hasOwnProperty.call(body, OVERTIME_MULTIPLIER_KEY)) {
+            const multiplier = parseMultiplier(body[OVERTIME_MULTIPLIER_KEY]);
+            if (multiplier === null) {
+                return NextResponse.json({ error: 'The overtime pay rate must be between 1 and 3 times the hourly rate.' }, { status: 400 });
+            }
+            body[OVERTIME_MULTIPLIER_KEY] = String(multiplier);
         }
 
         for (const [key, value] of Object.entries(body)) {
